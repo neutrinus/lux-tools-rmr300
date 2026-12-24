@@ -74,6 +74,7 @@ void SnkMower::loop() {
   if (rain_adc_ != nullptr)
     rain_loop(now);
   display_loop(now);
+  rollback_loop(now);
   // A return-to-dock is waiting for the stop to be confirmed; if U13 never
   // reports it (e.g. it was already stopped), send HOME anyway.
   if (return_pending_ && now - return_stop_ms_ >= RETURN_HOME_CONFIRM_MS) {

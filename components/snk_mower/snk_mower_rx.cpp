@@ -256,6 +256,8 @@ void SnkMower::handle_status(const JsonDocument &doc) {
 }
 
 void SnkMower::handle_device_info(const JsonDocument &doc) {
+  if (link_ == Link::UP)
+    link_verified_ = true;
   const char *name = doc["name"] | "";
   ESP_LOGI(TAG, "Device: %s (%s) S/N=%s v=%d", name, doc["model"] | "", doc["sn"] | "", doc["version"] | 0);
   if (device_name_sensor_)

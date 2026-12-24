@@ -3,6 +3,7 @@
 #include "esphome/core/log.h"
 #include "esphome/core/helpers.h"
 #include <cstring>
+#include <esp_ota_ops.h>
 
 namespace esphome {
 namespace snk_mower {
@@ -118,6 +119,29 @@ void SnkMower::pin_change_finish(const char *result) {
   cancel_timeout("pin_change_old");
   if (command_result_sensor_)
     command_result_sensor_->publish_state(result);
+}
+
+// ── OTA rollback ──────────────────────────────────────────────
+// After an update only the ESP restarts; U13 keeps running and would not
+// notice a firmware with a broken link for ~20 min. At the next power-on such
+// a firmware misses the handshake, U13 cuts the power after ~16 s, and no
+// further update is possible. So a firmware that is still waiting to be
+// confirmed (bootloader with rollback support) goes back to the previous one
+// if U13 has not answered within ROLLBACK_AFTER_MS. The confirmation itself is
+// done in the YAML with safe_mode.mark_successful once link_verified() is true.
+void SnkMower::rollback_loop(uint32_t now) {
+  if (rollback_checked_ || link_verified_ || now < ROLLBACK_AFTER_MS)
+    return;
+  rollback_checked_ = true;
+  esp_ota_img_states_t state;
+  const esp_partition_t *running = esp_ota_get_running_partition();
+  if (running == nullptr || esp_ota_get_state_partition(running, &state) != ESP_OK ||
+      state != ESP_OTA_IMG_PENDING_VERIFY) {
+    ESP_LOGW(TAG, "No answer from the mainboard %u s after boot", (unsigned) (now / 1000));
+    return;
+  }
+  ESP_LOGE(TAG, "New firmware got no answer from the mainboard: rolling back");
+  esp_ota_mark_app_invalid_rollback_and_reboot();
 }
 
 // ── Error codes ───────────────────────────────────────────────

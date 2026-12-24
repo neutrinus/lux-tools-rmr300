@@ -106,6 +106,9 @@ class SnkMower : public Component, public uart::UARTDevice {
   // Shows up to 4 characters (digits, "-", "_" and the letters of the
   // 7-segment font) for the given time; 0 s removes the text.
   void show_text(const std::string &text, uint32_t seconds);
+  // True once U13 has answered the device-info poll sent at link-up: frames
+  // go both ways. Used to confirm a new firmware (OTA rollback).
+  bool link_verified() const { return link_verified_; }
   // Debugging: sends any JSON object as a frame
   void send_raw_json(const std::string &json);
 
@@ -161,6 +164,13 @@ class SnkMower : public Component, public uart::UARTDevice {
   void handle_pin_change_ack(uint32_t cmd, bool result);
   void pin_change_finish(const char *result);
   void publish_error(int error);
+  // OTA rollback (snk_mower_settings.cpp): a new firmware that cannot talk to
+  // U13 must not be confirmed, or the next power-on ends after 16 s with no
+  // way to update again.
+  static constexpr uint32_t ROLLBACK_AFTER_MS = 5 * 60 * 1000;
+  void rollback_loop(uint32_t now);
+  bool link_verified_{false};
+  bool rollback_checked_{false};
   PinChange pin_change_{PinChange::IDLE};
   std::string pin_change_old_;
   std::string pin_change_new_;

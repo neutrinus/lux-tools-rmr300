@@ -80,6 +80,15 @@ Call them from lambdas (`id(my_mower).start_mowing();`):
 | `show_text(text, seconds)` | Shows up to 4 characters on the display for that time (digits, `-`, `_` and the letters the 7-segment font has); 0 s removes it |
 | `change_pin(old, new)` | Changes the PIN on the mower with the frames of the original settings menu (`0x30000006`, `0x30000009`, `0x30000010`, `0x30000007`). Both are 4-digit strings. The outcome is published on `command_result` (`pin: ok`, `pin: failed (old PIN rejected)`, …). The new PIN is stored in flash and used instead of `pin:` until the configuration carries the new PIN |
 
+## Firmware updates
+
+After an OTA update only the ESP restarts. U13 keeps running and tolerates a missing link for ~20 min, but at the next power-on a firmware that cannot talk to U13 misses the handshake and U13 cuts the power after ~16 s, too short for another update. Two things guard against that:
+
+- `link_verified()` is true once U13 has answered the device-info poll sent at link-up. The example YAML calls `safe_mode.mark_successful` then, and sets `boot_is_good_after: 15min` and `boot_is_good_on_shutdown: false` so that time alone does not confirm a firmware.
+- A firmware still waiting for confirmation that gets no answer within 5 min marks itself invalid and reboots into the previous one.
+
+Both need a bootloader built with rollback support (ESPHome's `enable_ota_rollback`, on by default). OTA does not replace the bootloader, so a board first flashed by an ESPHome without it needs one flash over the serial port. The boot log line `Bootloader rollback` tells which one is installed **[C]**. Without rollback support nothing changes: the firmware runs as before.
+
 ## Error codes
 
 U13 reports errors as a bitmask. The display shows the code the manual lists for the lowest set bit, or `EE`; `error_text` names every set bit. Bit names follow the "old model" list of the [Sunseeker integration](https://github.com/Sdahl1234/Sunseeker-lawn-mower). 16 = `E11` was seen on the original display **[F]**; the other E-codes are matched to the manual by meaning **[I]**.

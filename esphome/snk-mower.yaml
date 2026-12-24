@@ -67,6 +67,23 @@ api:
       then:
         - lambda: id(my_mower).show_text(message, seconds);
 
+# A new firmware is only kept once the mainboard has answered it. Without
+# that it is rolled back after 5 min (needs a bootloader with rollback
+# support: the log line "Bootloader rollback" at boot tells).
+safe_mode:
+  boot_is_good_after: 15min
+  boot_is_good_on_shutdown: false
+
+interval:
+  - interval: 5s
+    then:
+      - if:
+          condition:
+            lambda: 'return !id(firmware_confirmed) && id(my_mower).link_verified();'
+          then:
+            - lambda: 'id(firmware_confirmed) = true;'
+            - safe_mode.mark_successful:
+
 ota:
   - platform: esphome
     on_begin:
@@ -104,6 +121,10 @@ sun:
         - switch.turn_off: display_night
 
 globals:
+  - id: firmware_confirmed
+    type: bool
+    restore_value: no
+    initial_value: 'false'
   - id: night_mode_initialized
     type: bool
     restore_value: no
