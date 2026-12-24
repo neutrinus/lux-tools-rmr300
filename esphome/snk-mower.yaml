@@ -18,6 +18,9 @@ external_components:
 esphome:
   name: ${name}
   friendly_name: ${friendly_name}
+  project:
+    name: neutrinus.snk-mower
+    version: "1.1.0"
 
 esp32:
   board: esp32dev
