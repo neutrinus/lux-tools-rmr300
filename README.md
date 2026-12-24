@@ -91,3 +91,7 @@ Documentation produced through reverse engineering for interoperability and educ
 - [Sdahl1234/Sunseeker-lawn-mower](https://github.com/Sdahl1234/Sunseeker-lawn-mower): Home Assistant integration for the Sunseeker cloud, which the original ESP32 firmware speaks ("OLD" models).
 - [OlliKantola/Sunseeker_LawnMower_Control](https://github.com/OlliKantola/Sunseeker_LawnMower_Control): Sunseeker cloud MQTT command list.
 - SK Robot service documents: [1](https://www.sk-robot.com/uploads/202109/18/210918101541646.pdf), [2](https://www.sk-robot.com/uploads/202109/18/210918101451197.pdf).
+
+## License
+
+[GPL-3.0-or-later](LICENSE). The firmware dumps under `dumps/` and the manual under `docs/reference/` are the manufacturer's and are not covered by it.
