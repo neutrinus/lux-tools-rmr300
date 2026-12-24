@@ -80,6 +80,10 @@ class SnkMower : public Component, public uart::UARTDevice {
   void set_firmware_version_sensor(text_sensor::TextSensor *s) { firmware_version_sensor_ = s; }
   void set_battery_name_sensor(text_sensor::TextSensor *s) { battery_name_sensor_ = s; }
   void set_mower_state_sensor(text_sensor::TextSensor *s) { mower_state_sensor_ = s; }
+  void set_mb_log_sensor(text_sensor::TextSensor *s) { mb_log_sensor_ = s; }
+  void set_command_result_sensor(text_sensor::TextSensor *s) { command_result_sensor_ = s; }
+  // A status-frame field published as it comes (key is a string literal).
+  void add_status_sensor(const char *key, sensor::Sensor *s) { status_sensors_.push_back({key, s}); }
 
   // Actions (HA buttons)
   void start_mowing();
@@ -123,6 +127,15 @@ class SnkMower : public Component, public uart::UARTDevice {
   static constexpr uint32_t RETURN_HOME_SETTLE_MS = 500;
   void send_home_sequence();
   bool return_pending_{false};
+
+  // Outcome of an HA command: "<command>: ok" as soon as U13 reports the
+  // expected state, "<command>: failed" if it has not within the timeout.
+  enum class Command : uint8_t { NONE, START, DOCK, STOP, TRIM };
+  static constexpr uint32_t COMMAND_TIMEOUT_MS = 15000;
+  void expect_command(Command c);
+  bool command_done() const;
+  void finish_command(bool ok);
+  Command pending_command_{Command::NONE};
   uint32_t return_stop_ms_{0};
 
   std::string pin_;
@@ -268,6 +281,13 @@ class SnkMower : public Component, public uart::UARTDevice {
   text_sensor::TextSensor *firmware_version_sensor_{nullptr};
   text_sensor::TextSensor *battery_name_sensor_{nullptr};
   text_sensor::TextSensor *mower_state_sensor_{nullptr};
+  text_sensor::TextSensor *mb_log_sensor_{nullptr};
+  text_sensor::TextSensor *command_result_sensor_{nullptr};
+  struct StatusSensor {
+    const char *key;
+    sensor::Sensor *sensor;
+  };
+  std::vector<StatusSensor> status_sensors_;
 };
 
 }  // namespace snk_mower

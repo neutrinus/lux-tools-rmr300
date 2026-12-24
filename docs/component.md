@@ -59,6 +59,9 @@ All entities are optional; add the ones you want with at least a `name`. Standar
 | `bat_health` | sensor, % | Diagnostic |
 | `light_level` | sensor | Mainboard light level. Diagnostic |
 | `rain_adc` | sensor | Raw rain-sensor average. Diagnostic |
+| `rain_state`, `border_state`, `stop_state`, `bat_lv`, `bat_ctime`, `bat_dtime`, `bat_min_temp`, `current_area`, `cur_minutes` | sensor | Raw status-frame fields of the same name, published as U13 sends them; units not established **[I]**. Diagnostic |
+| `mb_log` | text | Last log line of the mainboard (`0x15000001`), cut to 255 characters. Diagnostic |
+| `command_result` | text | Outcome of the last `start_mowing()`, `return_to_dock()`, `stop_mowing()` or `trim_edge()`: `start: ok` as soon as U13 reports the expected state, `start: failed (state N, error E)` if it has not within 15 s. Diagnostic |
 | `device_name`, `model`, `serial`, `firmware_version`, `battery_name` | text | Mainboard device info. Diagnostic |
 
 ## Actions

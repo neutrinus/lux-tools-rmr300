@@ -112,6 +112,8 @@ snk_mower:
     name: "Error Code"  # 0 = no error
   raining:
     name: "Raining"
+  command_result:
+    name: "Command Result"  # e.g. "start: ok", "dock: failed (state 7, error 16)"
 
   # Diagnostics, disabled in Home Assistant by default
   cut_area:
@@ -137,6 +139,36 @@ snk_mower:
     disabled_by_default: true
   light_level:
     name: "Light Level"
+    disabled_by_default: true
+  rain_state:
+    name: "Rain State (Mainboard)"
+    disabled_by_default: true
+  border_state:
+    name: "Boundary Signal State"
+    disabled_by_default: true
+  stop_state:
+    name: "Stop State"
+    disabled_by_default: true
+  bat_lv:
+    name: "Battery Level Raw"
+    disabled_by_default: true
+  bat_ctime:
+    name: "Battery Charge Time"
+    disabled_by_default: true
+  bat_dtime:
+    name: "Battery Discharge Time"
+    disabled_by_default: true
+  bat_min_temp:
+    name: "Battery Min Temperature"
+    disabled_by_default: true
+  current_area:
+    name: "Session Area"
+    disabled_by_default: true
+  cur_minutes:
+    name: "Session Minutes"
+    disabled_by_default: true
+  mb_log:
+    name: "Mainboard Log"
     disabled_by_default: true
   device_name:
     name: "Device Name"

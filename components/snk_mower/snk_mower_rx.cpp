@@ -153,6 +153,9 @@ void SnkMower::handle_json(const JsonDocument &doc) {
       break;
     case proto::MB_LOG:
       ESP_LOGI(TAG, "MB log: %s", doc["log"] | "");
+      // Text sensor states are limited to 255 characters by Home Assistant.
+      if (mb_log_sensor_)
+        mb_log_sensor_->publish_state(std::string(doc["log"] | "").substr(0, 255));
       break;
     case proto::MB_SHUTDOWN:
       ESP_LOGI(TAG, "MB shutting down");
@@ -179,6 +182,8 @@ void SnkMower::handle_status(const JsonDocument &doc) {
   publish("cut_area", cut_area_sensor_);
   publish("total_minutes", total_minutes_sensor_);
   publish("on_minutes", on_minutes_sensor_);
+  for (const auto &e : status_sensors_)
+    publish(e.key, e.sensor);
 
   if (doc["state"].is<int>())
     state_ = doc["state"];
@@ -232,6 +237,10 @@ void SnkMower::handle_status(const JsonDocument &doc) {
   if (s != current_state_ && (s == MowerState::ERROR_STATE || s == MowerState::MOWING || s == MowerState::TRIMMING))
     buzz(s == MowerState::ERROR_STATE ? 300 : 100);
   publish_mower_state(s);
+
+  // An HA command took effect: report it without waiting for the timeout.
+  if (pending_command_ != Command::NONE && command_done())
+    finish_command(true);
 
   // A pending return-to-dock: the stop took effect, U13 now accepts the
   // HOME/OK sequence. Allow a short settle time before sending it.

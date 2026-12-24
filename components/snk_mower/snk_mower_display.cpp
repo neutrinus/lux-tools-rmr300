@@ -260,9 +260,9 @@ void SnkMower::publish_mower_state(MowerState state) {
 void SnkMower::buzz(int duration_ms) {
   if (buzzer_pin_ == GPIO_NUM_NC)
     return;
+  // Not delay(): that would hold the main loop, and with it the UART.
   gpio_set_level(buzzer_pin_, 1);
-  delay(duration_ms);
-  gpio_set_level(buzzer_pin_, 0);
+  set_timeout("buzz", duration_ms, [this]() { gpio_set_level(buzzer_pin_, 0); });
 }
 
 }  // namespace snk_mower
