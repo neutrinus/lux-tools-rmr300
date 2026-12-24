@@ -52,6 +52,7 @@ CONF_BAT_MIN_TEMP = "bat_min_temp"
 CONF_CURRENT_AREA = "current_area"
 CONF_CUR_MINUTES = "cur_minutes"
 CONF_ERROR_TEXT = "error_text"
+CONF_ZONES = "zones"
 CONF_MB_LOG = "mb_log"
 CONF_COMMAND_RESULT = "command_result"
 CONF_DEVICE_NAME = "device_name"
@@ -208,6 +209,11 @@ CONFIG_SCHEMA = (
             cv.Optional(CONF_ERROR_TEXT): text_sensor.text_sensor_schema(
                 icon="mdi:alert-circle-outline",
             ),
+            # Multi-zone start points as the mower reports them.
+            cv.Optional(CONF_ZONES): text_sensor.text_sensor_schema(
+                icon="mdi:map-marker-path",
+                entity_category="diagnostic",
+            ),
             # Last log line of the mainboard (0x15000001).
             cv.Optional(CONF_MB_LOG): text_sensor.text_sensor_schema(
                 icon="mdi:text-box-outline",
@@ -353,6 +359,7 @@ async def to_code(config):
         (CONF_BATTERY_NAME, "set_battery_name_sensor"),
         (CONF_MOWER_STATE, "set_mower_state_sensor"),
         (CONF_ERROR_TEXT, "set_error_text_sensor"),
+        (CONF_ZONES, "set_zones_sensor"),
         (CONF_MB_LOG, "set_mb_log_sensor"),
         (CONF_COMMAND_RESULT, "set_command_result_sensor"),
     ]:

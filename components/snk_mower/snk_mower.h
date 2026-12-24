@@ -82,6 +82,7 @@ class SnkMower : public Component, public uart::UARTDevice {
   void set_battery_name_sensor(text_sensor::TextSensor *s) { battery_name_sensor_ = s; }
   void set_mower_state_sensor(text_sensor::TextSensor *s) { mower_state_sensor_ = s; }
   void set_error_text_sensor(text_sensor::TextSensor *s) { error_text_sensor_ = s; }
+  void set_zones_sensor(text_sensor::TextSensor *s) { zones_sensor_ = s; }
   void set_mb_log_sensor(text_sensor::TextSensor *s) { mb_log_sensor_ = s; }
   void set_command_result_sensor(text_sensor::TextSensor *s) { command_result_sensor_ = s; }
   // A status-frame field published as it comes (key is a string literal).
@@ -106,6 +107,13 @@ class SnkMower : public Component, public uart::UARTDevice {
   // Shows up to 4 characters (digits, "-", "_" and the letters of the
   // 7-segment font) for the given time; 0 s removes the text.
   void show_text(const std::string &text, uint32_t seconds);
+  // Multi-zone start points: the mower follows the wire to a start point
+  // before it begins to mow. pos = position of each of the four points along
+  // the wire in % of its length, share = % of the departures that use it.
+  // The result goes to the command_result sensor, the configuration the
+  // mower reports to the zones sensor.
+  void set_zones(bool enable, int pos1, int pos2, int pos3, int pos4, int share1, int share2, int share3,
+                 int share4);
   // True once U13 has answered the device-info poll sent at link-up: frames
   // go both ways. Used to confirm a new firmware (OTA rollback).
   bool link_verified() const { return link_verified_; }
@@ -164,6 +172,21 @@ class SnkMower : public Component, public uart::UARTDevice {
   void handle_pin_change_ack(uint32_t cmd, bool result);
   void pin_change_finish(const char *result);
   void publish_error(int error);
+  // Multi-zone configuration as U13 last reported it (0x330000A8).
+  struct Zones {
+    bool known{false};
+    bool enable{false};
+    bool automatic{false};
+    int meter_en{0};
+    int pos[4]{0, 0, 0, 0};
+    int share[4]{0, 0, 0, 0};
+    int meter[4]{1000, 1000, 1000, 1000};
+  };
+  void handle_zones(const JsonDocument &doc);
+  Zones zones_;
+  Zones zones_wanted_;
+  bool zones_pending_{false};
+
   // OTA rollback (snk_mower_settings.cpp): a new firmware that cannot talk to
   // U13 must not be confirmed, or the next power-on ends after 16 s with no
   // way to update again.
@@ -322,6 +345,7 @@ class SnkMower : public Component, public uart::UARTDevice {
   text_sensor::TextSensor *battery_name_sensor_{nullptr};
   text_sensor::TextSensor *mower_state_sensor_{nullptr};
   text_sensor::TextSensor *error_text_sensor_{nullptr};
+  text_sensor::TextSensor *zones_sensor_{nullptr};
   text_sensor::TextSensor *mb_log_sensor_{nullptr};
   text_sensor::TextSensor *command_result_sensor_{nullptr};
   struct StatusSensor {

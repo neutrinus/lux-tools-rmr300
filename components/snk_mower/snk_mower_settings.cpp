@@ -121,6 +121,101 @@ void SnkMower::pin_change_finish(const char *result) {
     command_result_sensor_->publish_state(result);
 }
 
+// ── Multi-zone start points ───────────────────────────────────
+// Written with 0x30000018 and read back with 0x300000A8 -> 0x330000A8. The
+// write was found in the U13 dispatcher; the meaning of the fields is
+// inferred from their names (docs/protocol.md).
+static const char *const ZONE_POS_KEYS[] = {"mul_z1", "mul_z2", "mul_z3", "mul_z4"};
+static const char *const ZONE_SHARE_KEYS[] = {"per_z1", "per_z2", "per_z3", "per_z4"};
+static const char *const ZONE_METER_KEYS[] = {"meter_z1", "meter_z2", "meter_z3", "meter_z4"};
+
+void SnkMower::handle_zones(const JsonDocument &doc) {
+  zones_.known = true;
+  if (doc["mul_en"].is<bool>())
+    zones_.enable = doc["mul_en"];
+  if (doc["mul_auto"].is<bool>())
+    zones_.automatic = doc["mul_auto"];
+  if (doc["meter_en"].is<int>())
+    zones_.meter_en = doc["meter_en"];
+  for (int i = 0; i < 4; i++) {
+    if (doc[ZONE_POS_KEYS[i]].is<int>())
+      zones_.pos[i] = doc[ZONE_POS_KEYS[i]];
+    if (doc[ZONE_SHARE_KEYS[i]].is<int>())
+      zones_.share[i] = doc[ZONE_SHARE_KEYS[i]];
+    if (doc[ZONE_METER_KEYS[i]].is<int>())
+      zones_.meter[i] = doc[ZONE_METER_KEYS[i]];
+  }
+  if (zones_sensor_ == nullptr)
+    return;
+  // "on: 0%/50, 50%/50, 0%/50, 50%/50" = position along the wire / share of departures
+  char buf[80];
+  snprintf(buf, sizeof(buf), "%s%s: %d%%/%d, %d%%/%d, %d%%/%d, %d%%/%d", zones_.enable ? "on" : "off",
+           zones_.automatic ? " (auto)" : "", zones_.pos[0], zones_.share[0], zones_.pos[1], zones_.share[1],
+           zones_.pos[2], zones_.share[2], zones_.pos[3], zones_.share[3]);
+  if (!zones_sensor_->has_state() || zones_sensor_->state != buf)
+    zones_sensor_->publish_state(buf);
+}
+
+void SnkMower::set_zones(bool enable, int pos1, int pos2, int pos3, int pos4, int share1, int share2, int share3,
+                         int share4) {
+  auto fail = [this](const char *why) {
+    ESP_LOGW(TAG, "%s", why);
+    if (command_result_sensor_)
+      command_result_sensor_->publish_state(why);
+  };
+  const int pos[4] = {pos1, pos2, pos3, pos4};
+  const int share[4] = {share1, share2, share3, share4};
+  for (int i = 0; i < 4; i++) {
+    if (pos[i] < 0 || pos[i] > 100 || share[i] < 0 || share[i] > 100) {
+      fail("zones: failed (positions and shares are 0 to 100)");
+      return;
+    }
+  }
+  if (link_ != Link::UP) {
+    fail("zones: failed (no link to the mainboard)");
+    return;
+  }
+  zones_wanted_ = zones_;
+  zones_wanted_.enable = enable;
+  zones_wanted_.automatic = false;
+  JsonDocument doc;
+  doc["cmd"] = proto::ESP_SET_ZONES;
+  doc["mul_en"] = enable;
+  doc["mul_auto"] = false;
+  for (int i = 0; i < 4; i++) {
+    zones_wanted_.pos[i] = pos[i];
+    zones_wanted_.share[i] = share[i];
+    doc[ZONE_POS_KEYS[i]] = pos[i];
+  }
+  doc["meter_en"] = zones_.meter_en;
+  for (int i = 0; i < 4; i++)
+    doc[ZONE_METER_KEYS[i]] = zones_.meter[i];
+  for (int i = 0; i < 4; i++)
+    doc[ZONE_SHARE_KEYS[i]] = share[i];
+  // U13 drops frames longer than 256 bytes ("&" + JSON + CRC + "#").
+  if (measureJson(doc) + 3 > 256) {
+    fail("zones: failed (frame too long)");
+    return;
+  }
+  ESP_LOGI(TAG, "Setting the multi-zone start points");
+  send_json(doc);
+  zones_pending_ = true;
+  // Read back what the mower took, then compare.
+  set_timeout("zones_query", 500, [this]() { send_cmd(proto::ESP_GET_ZONES); });
+  set_timeout("zones_result", 3000, [this]() {
+    if (!zones_pending_)
+      return;
+    zones_pending_ = false;
+    bool ok = zones_.known && zones_.enable == zones_wanted_.enable && zones_.automatic == zones_wanted_.automatic;
+    for (int i = 0; i < 4 && ok; i++)
+      ok = zones_.pos[i] == zones_wanted_.pos[i] && zones_.share[i] == zones_wanted_.share[i];
+    const char *result = ok ? "zones: ok" : "zones: failed (the mower reports other values)";
+    ESP_LOGI(TAG, "%s", result);
+    if (command_result_sensor_)
+      command_result_sensor_->publish_state(result);
+  });
+}
+
 // ── OTA rollback ──────────────────────────────────────────────
 // After an update only the ESP restarts; U13 keeps running and would not
 // notice a firmware with a broken link for ~20 min. At the next power-on such

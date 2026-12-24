@@ -128,6 +128,9 @@ void SnkMower::handle_json(const JsonDocument &doc) {
       }
       break;
     }
+    case proto::MB_MULTIZONE:
+      handle_zones(doc);
+      break;
     case proto::MB_MAP_CFG:
       if (work_area_sensor_ && doc["area"].is<int>())
         work_area_sensor_->publish_state(doc["area"].as<int>());

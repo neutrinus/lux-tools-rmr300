@@ -59,6 +59,23 @@ api:
         new_pin: string
       then:
         - lambda: id(my_mower).change_pin(old_pin, new_pin);
+    # esphome.<name>_set_zones: start points along the boundary wire. posN is
+    # the position in % of the wire length, shareN the % of departures that
+    # start there. The result shows in "Command Result", the configuration
+    # the mower reports in "Zones".
+    - action: set_zones
+      variables:
+        enable: bool
+        pos1: int
+        pos2: int
+        pos3: int
+        pos4: int
+        share1: int
+        share2: int
+        share3: int
+        share4: int
+      then:
+        - lambda: id(my_mower).set_zones(enable, pos1, pos2, pos3, pos4, share1, share2, share3, share4);
     # esphome.<name>_show_text: up to 4 characters on the display for a time.
     - action: show_text
       variables:
@@ -159,6 +176,8 @@ snk_mower:
     name: "Error"  # e.g. "No boundary signal (E11)"
   raining:
     name: "Raining"
+  zones:
+    name: "Zones"  # e.g. "on: 0%/50, 50%/50, 0%/50, 50%/50"
   command_result:
     name: "Command Result"  # e.g. "start: ok", "dock: failed (state 7, error 16)"
 

@@ -61,6 +61,7 @@ All entities are optional; add the ones you want with at least a `name`. Standar
 | `rain_adc` | sensor | Raw rain-sensor average. Diagnostic |
 | `error_text` | text | The error bitmask as text with the code of the manual, e.g. `No boundary signal (E11)`; `No error` at 0 |
 | `rain_state`, `border_state`, `stop_state`, `bat_lv`, `bat_ctime`, `bat_dtime`, `bat_min_temp`, `current_area`, `cur_minutes` | sensor | Raw status-frame fields of the same name, published as U13 sends them; units not established **[I]**. Diagnostic |
+| `zones` | text | Multi-zone start points as the mower reports them: `on: 0%/50, 50%/50, 0%/50, 50%/50` is position along the wire / share of departures for each of the four points. Diagnostic |
 | `mb_log` | text | Last log line of the mainboard (`0x15000001`), cut to 255 characters. Diagnostic |
 | `command_result` | text | Outcome of the last `start_mowing()`, `return_to_dock()`, `stop_mowing()` or `trim_edge()`: `start: ok` as soon as U13 reports the expected state, `start: failed (state N, error E)` if it has not within 15 s. Diagnostic |
 | `device_name`, `model`, `serial`, `firmware_version`, `battery_name` | text | Mainboard device info. Diagnostic |
@@ -77,6 +78,7 @@ Call them from lambdas (`id(my_mower).start_mowing();`):
 | `trim_edge()` | Edge trim `0x10000015` (only from the station) |
 | `key_start()`, `key_home()`, `key_ok()` | Front buttons: START/HOME arm a 3 s window, OK confirms. Wire them to `gpio` binary sensors on GPIO22/21/19 (`INPUT_PULLUP`, inverted) |
 | `set_display_night(bool)` | Night mode on/off |
+| `set_zones(enable, pos1..4, share1..4)` | Writes the multi-zone start points with `0x30000018`, reads them back with `0x300000A8` and reports `zones: ok` or `zones: failed (…)` on `command_result`. `posN` is the position along the wire in % of its length, `shareN` the % of departures from that point **[I]**; the distance fields (`meter_*`) are sent back as last read. Not yet tried on a mower |
 | `show_text(text, seconds)` | Shows up to 4 characters on the display for that time (digits, `-`, `_` and the letters the 7-segment font has); 0 s removes it |
 | `change_pin(old, new)` | Changes the PIN on the mower with the frames of the original settings menu (`0x30000006`, `0x30000009`, `0x30000010`, `0x30000007`). Both are 4-digit strings. The outcome is published on `command_result` (`pin: ok`, `pin: failed (old PIN rejected)`, …). The new PIN is stored in flash and used instead of `pin:` until the configuration carries the new PIN |
 

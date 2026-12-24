@@ -54,6 +54,7 @@ static constexpr uint32_t ESP_SETTING_MODE  = 0x30000006;  // settings menu: ent
 static constexpr uint32_t ESP_SETTING_APPLY = 0x30000007;  // settings menu: apply and leave
 static constexpr uint32_t ESP_SET_PIN_OLD   = 0x30000009;  // {"old":1234}
 static constexpr uint32_t ESP_SET_PIN_NEW   = 0x30000010;  // {"pwd":1234}
+static constexpr uint32_t ESP_SET_ZONES     = 0x30000018;  // multi-zone start points, see docs/protocol.md
 static constexpr uint32_t ESP_POLL         = 0x300000A1;
 static constexpr uint32_t ESP_GET_SCHEDULE = 0x300000A6;  // query only; the write is 0x30000016 //hedule
 static constexpr uint32_t ESP_GET_RAIN_CFG = 0x300000A7;
