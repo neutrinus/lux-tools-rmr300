@@ -226,7 +226,7 @@ Error codes are a bitmask matching the Sunseeker "OLD" list: 1 up/down, 2 trappe
 | `0x30000023` | 805306403 | — | **Reset the PIN to `0000`** (keeps all other settings) |
 | `0x30000028` | 805306408 | `state` | Display state (0 at boot) |
 | `0x300000A1` | 805306529 | — | Poll (boot phase) |
-| `0x300000A6` | 805306534 | — / schedule fields | Query the schedule; with fields: **write** it |
+| `0x300000A6` | 805306534 | — | Query the schedule. Fields are ignored; the write is `0x30000016` (see Settings (cloud)) |
 | `0x300000A7` | 805306535 | — | Query the rain configuration |
 | `0x300000A8` | 805306536 | — | Query the multi-zone configuration |
 | `0x40000001` | 1073741825 | `init` | Boot handshake answer (`3`) |
@@ -253,6 +253,29 @@ The original display firmware edits settings with these commands; U13 acks each 
 | `0x30000015` | `hour` | Mowing hours per day | `0x33000015` |
 | `0x30000017` | `rain_en`, `rain_delay` | Rain sensor | `0x33000017` |
 | `0x30000027` | `day` | Days per week (3, 5, 7) | `0x33000027` |
+
+### Settings (cloud)
+
+U13 handles these in its command dispatcher at `0x08044860` **[F]**. The original display firmware sends `0x30000016`, `0x30000017`, `0x30000019` and `0x30000024` from its cloud task (`400dc4a8`) as single frames, outside setting mode **[F]**. None of them has been captured on the wire, so value formats (for example the numbering of `weekday`) are **[I]** until tested. A frame to U13 is 4 to 256 bytes long **[F]**.
+
+| ESP → MB | Fields | Setting | Ack |
+|---|---|---|---|
+| `0x30000016` | `auto`, `trim`, `pause`, `sun_st`, `sun_len`, … `sat_len` | Write the schedule: start minute and length per weekday; `trim` is a weekday bitmask of edge-trim days, bit 0 = Sunday (36 = Tuesday and Friday) | `0x33000016` |
+| `0x30000024` | `sun2_st`, `sun2_len`, … `sat2_len` | Second mowing window per weekday | |
+| `0x30000032` | `pause` (0 or 1) | Pause the schedule; other values are rejected | `0x33000032` |
+| `0x30000017` | `rain_en`, `rain_delay` | Rain sensor; `rain_delay` up to 720 min | `0x33000017` |
+| `0x30000018` | `mul_en`, `mul_auto`, `mul_z1..4`, `per_z1..4`, `meter_en`, `meter_z1..4` | Multi-zone start points. `mul_zN` position along the wire in %, `per_zN` share of starts, `meter_zN` distance instead of % **[I]** | |
+| `0x30000019` | `year`, `month`, `day`, `hour`, `min`, `sec`, `weekday` | Set the clock in one frame | |
+| `0x3000001D` | | Sync the time; fields not mapped | |
+| `0x3000001F` | `passwd_old`, `passwd_new` | Change the PIN | |
+| `0x30000025` | `led_en`, `white_en` | LED lamp board | |
+| `0x30000026` | `ult_en`, `ult_sen` | Ultrasonic board | |
+| `0x30000029` | — | Reset battery cycle times and health | |
+| `0x30000030` | — | Reset the user power-on minutes | |
+| `0x30000031` | — | Reset the user cut area | |
+| `0x30000033` | — | Clear the map points | |
+
+`0x300000A1`, `A2`, `A6`, `A7`, `A8`, `AB`, `AC`, `B0` and `B1` are pure queries **[F]**. U13's clock (`rtc` in `0x40000011`) is local wall-clock time encoded like Unix time, without time zone or daylight saving **[F]**. The original display firmware polls `0x300000A1` every 100 ms and sends `0x30000021`/`0x30000022` every second **[F]**.
 
 ## Other U13 links
 

@@ -32,6 +32,9 @@ logger:
 wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
+  # Never reboot for lack of WiFi: a reboot makes the mainboard replay its
+  # boot sequence, and the mower leaves WiFi range while it works.
+  reboot_timeout: 0s
   ap:
     ssid: ${friendly_name} Fallback Hotspot
     password: !secret ap_password
@@ -41,6 +44,8 @@ captive_portal:
 api:
   encryption:
     key: !secret api_key
+  # Never reboot because Home Assistant is away.
+  reboot_timeout: 0s
 
 ota:
   - platform: esphome
