@@ -46,6 +46,16 @@ api:
     key: !secret api_key
   # Never reboot because Home Assistant is away.
   reboot_timeout: 0s
+  actions:
+    # Home Assistant action esphome.<name>_change_pin: changes the PIN on the
+    # mower. The result shows in "Command Result". Afterwards put the new PIN
+    # in secrets.yaml (mower_pin) too.
+    - action: change_pin
+      variables:
+        old_pin: string
+        new_pin: string
+      then:
+        - lambda: id(my_mower).change_pin(old_pin, new_pin);
 
 ota:
   - platform: esphome
@@ -110,6 +120,8 @@ snk_mower:
     name: "Battery"
   error_code:
     name: "Error Code"  # 0 = no error
+  error_text:
+    name: "Error"  # e.g. "No boundary signal (E11)"
   raining:
     name: "Raining"
   command_result:

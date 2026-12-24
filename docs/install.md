@@ -108,6 +108,8 @@ Home Assistant gets:
 | **State** | `idle`, `mowing`, `trimming`, `returning`, `charging`, `docked`, `error`, `locked` |
 | **Battery** | % |
 | **Error Code** | 0 = no error; otherwise the mainboard's error bitmask (16 = no boundary signal, `E11` on the display) |
+| **Error** | The error as text, e.g. `No boundary signal (E11)` |
+| **Command Result** | Whether the last Start/Dock/Stop/Trim or PIN change took effect, e.g. `start: ok` |
 | **Raining** | Rain sensor on the display board |
 | **Start Mowing**, **Return to Dock**, **Stop**, **Trim Edge** | Buttons. Edge trim works only from the station |
 | Diagnostics | Cut/work area, operating time, battery health, rain delay, light level, model, serial number, mainboard firmware, WiFi signal (disabled by default) |

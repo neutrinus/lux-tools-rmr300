@@ -11,6 +11,7 @@
 #include <driver/spi_master.h>
 #include <esp_adc/adc_oneshot.h>
 #include <ArduinoJson.h>
+#include "esphome/core/preferences.h"
 #include <string>
 #include <vector>
 #include <esp_timer.h>
@@ -80,6 +81,7 @@ class SnkMower : public Component, public uart::UARTDevice {
   void set_firmware_version_sensor(text_sensor::TextSensor *s) { firmware_version_sensor_ = s; }
   void set_battery_name_sensor(text_sensor::TextSensor *s) { battery_name_sensor_ = s; }
   void set_mower_state_sensor(text_sensor::TextSensor *s) { mower_state_sensor_ = s; }
+  void set_error_text_sensor(text_sensor::TextSensor *s) { error_text_sensor_ = s; }
   void set_mb_log_sensor(text_sensor::TextSensor *s) { mb_log_sensor_ = s; }
   void set_command_result_sensor(text_sensor::TextSensor *s) { command_result_sensor_ = s; }
   // A status-frame field published as it comes (key is a string literal).
@@ -94,6 +96,13 @@ class SnkMower : public Component, public uart::UARTDevice {
   void key_start() { arm_key(KEY_START); }
   void key_home() { arm_key(KEY_HOME); }
   void key_ok();
+  // Changes the PIN on the mower (4 digits each). The result goes to the
+  // command_result sensor. The new PIN is kept in flash until the
+  // configuration carries it too.
+  void change_pin(const std::string &old_pin, const std::string &new_pin);
+  // Error bitmask as text, and as the code the display shows ("E11", "EE").
+  static std::string error_text(int error);
+  static const char *error_display_code(int error);
   // Debugging: sends any JSON object as a frame
   void send_raw_json(const std::string &json);
 
@@ -137,6 +146,22 @@ class SnkMower : public Component, public uart::UARTDevice {
   void finish_command(bool ok);
   Command pending_command_{Command::NONE};
   uint32_t return_stop_ms_{0};
+
+  // PIN change (snk_mower_settings.cpp)
+  enum class PinChange : uint8_t { IDLE, WAIT_OLD_ACK, WAIT_NEW_ACK };
+  static constexpr uint32_t PIN_CHANGE_TIMEOUT_MS = 5000;
+  struct StoredPin {
+    char config_pin[5];  // the configured PIN the change started from
+    char pin[5];
+  };
+  void load_stored_pin();
+  void handle_pin_change_ack(uint32_t cmd, bool result);
+  void pin_change_finish(const char *result);
+  void publish_error(int error);
+  PinChange pin_change_{PinChange::IDLE};
+  std::string pin_change_old_;
+  std::string pin_change_new_;
+  ESPPreferenceObject pin_pref_;
 
   std::string pin_;
   Link link_{Link::WAIT_MB};
@@ -281,6 +306,7 @@ class SnkMower : public Component, public uart::UARTDevice {
   text_sensor::TextSensor *firmware_version_sensor_{nullptr};
   text_sensor::TextSensor *battery_name_sensor_{nullptr};
   text_sensor::TextSensor *mower_state_sensor_{nullptr};
+  text_sensor::TextSensor *error_text_sensor_{nullptr};
   text_sensor::TextSensor *mb_log_sensor_{nullptr};
   text_sensor::TextSensor *command_result_sensor_{nullptr};
   struct StatusSensor {

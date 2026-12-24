@@ -146,6 +146,10 @@ void SnkMower::handle_json(const JsonDocument &doc) {
       ESP_LOGI(TAG, "Versions: MB hv=%d sv=%d, BB hv=%d sv=%d, DB hv=%d sv=%d", doc["mb_hv"] | 0,
                doc["mb_sv"] | 0, doc["bb_hv"] | 0, doc["bb_sv"] | 0, doc["db_hv"] | 0, doc["db_sv"] | 0);
       break;
+    case proto::MB_SET_PIN_OLD_ACK:
+    case proto::MB_SET_PIN_NEW_ACK:
+      handle_pin_change_ack(cmd, doc["result"].as<bool>());
+      break;
     case proto::MB_WIFI_ACK:
     case proto::MB_BT_ACK:
       if (!doc["result"].as<bool>())
@@ -174,7 +178,6 @@ void SnkMower::handle_status(const JsonDocument &doc) {
     if (s != nullptr && doc[key].is<int>())
       s->publish_state(doc[key].as<int>());
   };
-  publish("error", error_code_sensor_);
   publish("bat_per", battery_level_sensor_);
   publish("rain_delay", rain_delay_sensor_);
   publish("bat_health", bat_health_sensor_);
@@ -189,12 +192,12 @@ void SnkMower::handle_status(const JsonDocument &doc) {
     state_ = doc["state"];
   if (doc["error"].is<int>()) {
     error_code_ = doc["error"];
+    publish_error(error_code_);
   } else if (doc["state"].is<int>() && state_ != 7) {
     // U13 only sends "error" with state 7, so any other state means no
     // error. Publish 0 so the sensor is never left unknown.
     error_code_ = 0;
-    if (error_code_sensor_ && (!error_code_sensor_->has_state() || error_code_sensor_->state != 0))
-      error_code_sensor_->publish_state(0);
+    publish_error(0);
   }
   if (doc["bat_per"].is<int>())
     battery_percent_ = doc["bat_per"];
@@ -288,8 +291,7 @@ void SnkMower::handle_error_notify(const JsonDocument &doc) {
   if (doc["err"].is<int>()) {
     error_code_ = doc["err"];
     ESP_LOGW(TAG, "Error code %d", error_code_);
-    if (error_code_sensor_)
-      error_code_sensor_->publish_state(error_code_);
+    publish_error(error_code_);
   }
   buzz(300);
   publish_mower_state(MowerState::ERROR_STATE);

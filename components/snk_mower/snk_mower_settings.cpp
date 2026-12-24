@@ -1,0 +1,209 @@
+#include "snk_mower.h"
+#include "protocol.h"
+#include "esphome/core/log.h"
+#include "esphome/core/helpers.h"
+#include <cstring>
+
+namespace esphome {
+namespace snk_mower {
+
+static const char *const TAG = "snk_mower";
+
+// ── PIN change ────────────────────────────────────────────────
+// Same frames as the settings menu of the original firmware
+// (captures/06-settings-all): setting mode, old PIN, new PIN, apply. U13 acks
+// the old and the new PIN with 0x33000009 / 0x33000010 {"result":true}.
+
+static bool valid_pin(const std::string &pin) {
+  if (pin.size() != 4)
+    return false;
+  for (char c : pin)
+    if (c < '0' || c > '9')
+      return false;
+  return true;
+}
+
+void SnkMower::load_stored_pin() {
+  pin_pref_ = global_preferences->make_preference<StoredPin>(fnv1_hash("snk_mower_pin"));
+  StoredPin stored{};
+  if (!pin_pref_.load(&stored))
+    return;
+  stored.config_pin[4] = stored.pin[4] = 0;
+  // The stored PIN only replaces the configured one it was changed from: once
+  // the configuration carries a new PIN, the configuration wins again.
+  if (pin_ == stored.config_pin && valid_pin(stored.pin)) {
+    ESP_LOGW(TAG, "Using the PIN set by change_pin(); put it in the configuration (pin:) as well");
+    pin_ = stored.pin;
+  }
+}
+
+void SnkMower::change_pin(const std::string &old_pin, const std::string &new_pin) {
+  if (!valid_pin(old_pin) || !valid_pin(new_pin)) {
+    pin_change_finish("pin: failed (a PIN is 4 digits)");
+    return;
+  }
+  if (link_ != Link::UP) {
+    pin_change_finish("pin: failed (no link to the mainboard)");
+    return;
+  }
+  if (pin_change_ != PinChange::IDLE) {
+    ESP_LOGW(TAG, "PIN change already running");
+    return;
+  }
+  ESP_LOGI(TAG, "PIN change: entering setting mode");
+  pin_change_old_ = old_pin;
+  pin_change_new_ = new_pin;
+  pin_change_ = PinChange::WAIT_OLD_ACK;
+  send_cmd(proto::ESP_SETTING_MODE);
+  set_timeout("pin_change_old", 300, [this]() {
+    JsonDocument doc;
+    doc["cmd"] = proto::ESP_SET_PIN_OLD;
+    doc["old"] = atoi(pin_change_old_.c_str());
+    send_json(doc);
+  });
+  set_timeout("pin_change", PIN_CHANGE_TIMEOUT_MS, [this]() {
+    if (pin_change_ == PinChange::IDLE)
+      return;
+    send_cmd(proto::ESP_SETTING_APPLY);  // leave setting mode
+    pin_change_finish("pin: failed (no answer from the mainboard)");
+  });
+}
+
+void SnkMower::handle_pin_change_ack(uint32_t cmd, bool result) {
+  if (cmd == proto::MB_SET_PIN_OLD_ACK && pin_change_ == PinChange::WAIT_OLD_ACK) {
+    if (!result) {
+      send_cmd(proto::ESP_SETTING_APPLY);
+      pin_change_finish("pin: failed (old PIN rejected)");
+      return;
+    }
+    pin_change_ = PinChange::WAIT_NEW_ACK;
+    JsonDocument doc;
+    doc["cmd"] = proto::ESP_SET_PIN_NEW;
+    doc["pwd"] = atoi(pin_change_new_.c_str());
+    send_json(doc);
+    return;
+  }
+  if (cmd == proto::MB_SET_PIN_NEW_ACK && pin_change_ == PinChange::WAIT_NEW_ACK) {
+    send_cmd(proto::ESP_SETTING_APPLY);
+    if (!result) {
+      pin_change_finish("pin: failed (new PIN rejected)");
+      return;
+    }
+    // Keep the new PIN across restarts until the configuration has it too;
+    // otherwise the next boot would send the old one and lock the mower.
+    StoredPin stored{};
+    strncpy(stored.config_pin, pin_.c_str(), 4);
+    strncpy(stored.pin, pin_change_new_.c_str(), 4);
+    // pin_ may itself come from an earlier change_pin(): keep the link to the
+    // configured PIN, not to the intermediate one.
+    StoredPin previous{};
+    if (pin_pref_.load(&previous)) {
+      previous.config_pin[4] = previous.pin[4] = 0;
+      if (pin_ == previous.pin)
+        strncpy(stored.config_pin, previous.config_pin, 4);
+    }
+    pin_pref_.save(&stored);
+    global_preferences->sync();
+    pin_ = pin_change_new_;
+    pin_change_finish("pin: ok");
+  }
+}
+
+void SnkMower::pin_change_finish(const char *result) {
+  ESP_LOGI(TAG, "PIN change result: %s", result);
+  pin_change_ = PinChange::IDLE;
+  pin_change_old_.clear();
+  pin_change_new_.clear();
+  cancel_timeout("pin_change");
+  cancel_timeout("pin_change_old");
+  if (command_result_sensor_)
+    command_result_sensor_->publish_state(result);
+}
+
+// ── Error codes ───────────────────────────────────────────────
+// U13 reports a bitmask. Names follow the list of the Sunseeker "old model"
+// app; the E-codes are the ones the manual lists. Only 16 = E11 was seen on
+// the original display, the other E-codes are matched by meaning.
+struct ErrorInfo {
+  uint32_t bit;
+  const char *code;  // as on the display, nullptr = "EE"
+  const char *text;
+};
+
+static const ErrorInfo ERRORS[] = {
+    {1u << 0, "E6", "Rolled over"},
+    {1u << 1, "E4", "Trapped / obstacle sensor"},
+    {1u << 2, "E5", "Lifted"},
+    {1u << 3, "E8", "Docking failed"},
+    {1u << 4, "E11", "No boundary signal"},
+    {1u << 5, "E1", "Outside the working area"},
+    {1u << 6, nullptr, "Sensor time-out"},
+    {1u << 7, nullptr, "Battery voltage too high"},
+    {1u << 8, nullptr, "Battery voltage too low"},
+    {1u << 9, nullptr, "Battery error"},
+    {1u << 10, nullptr, "Boundary wire not connected"},
+    {1u << 11, nullptr, "Time-out along the wire"},
+    {1u << 12, nullptr, "No signal"},
+    {1u << 13, nullptr, "Over current"},
+    {1u << 14, nullptr, "Over current time-out"},
+    {1u << 15, nullptr, "Battery communication error"},
+    {1u << 16, nullptr, "Over voltage"},
+    {1u << 17, nullptr, "Charging time-out"},
+    {1u << 18, nullptr, "Charging current too low"},
+    {1u << 19, "E2", "Wheel motor blocked"},
+    {1u << 20, "E3", "Blade blocked"},
+    {1u << 21, "E7", "Slope too steep"},
+    {1u << 22, nullptr, "Display board link lost"},
+    {1u << 23, nullptr, "Boundary error"},
+    {1u << 24, nullptr, "Battery 2 voltage too high"},
+    {1u << 25, nullptr, "Battery 2 voltage too low"},
+    {1u << 26, nullptr, "Ultrasonic sensor error"},
+    {1u << 27, nullptr, "Hardware module error"},
+};
+
+const char *SnkMower::error_display_code(int error) {
+  if (error == 3)
+    return "E14";
+  for (const auto &e : ERRORS)
+    if ((uint32_t) error & e.bit)
+      return e.code != nullptr ? e.code : "EE";
+  return "EE";
+}
+
+std::string SnkMower::error_text(int error) {
+  if (error == 0)
+    return "No error";
+  if (error == 3)
+    return "Working area too large (E14)";
+  std::string out;
+  uint32_t left = (uint32_t) error;
+  for (const auto &e : ERRORS) {
+    if (!(left & e.bit))
+      continue;
+    left &= ~e.bit;
+    if (!out.empty())
+      out += ", ";
+    out += e.text;
+    if (e.code != nullptr)
+      out += std::string(" (") + e.code + ")";
+  }
+  if (left != 0 || out.empty()) {
+    if (!out.empty())
+      out += ", ";
+    out += "Unknown error " + to_string(error);
+  }
+  return out;
+}
+
+void SnkMower::publish_error(int error) {
+  if (error_code_sensor_ && (!error_code_sensor_->has_state() || error_code_sensor_->state != error))
+    error_code_sensor_->publish_state(error);
+  if (error_text_sensor_ == nullptr)
+    return;
+  std::string text = error_text(error);
+  if (!error_text_sensor_->has_state() || error_text_sensor_->state != text)
+    error_text_sensor_->publish_state(text);
+}
+
+}  // namespace snk_mower
+}  // namespace esphome

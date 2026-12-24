@@ -241,8 +241,9 @@ void SnkMower::publish_mower_state(MowerState state) {
   if (shutdown_pending_)
     return;
   if (state == MowerState::ERROR_STATE) {
+    // The codes of the manual (E11, E2, ...), not the raw bitmask.
     char buf[8];
-    snprintf(buf, sizeof(buf), "E%-3d", std::min(999, std::max(0, error_code_)));
+    snprintf(buf, sizeof(buf), "%-4s", error_display_code(error_code_));
     set_display_text(buf);
   } else if (changed) {
     if (state == MowerState::MOWING || state == MowerState::TRIMMING || state == MowerState::CHARGING)

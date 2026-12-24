@@ -26,6 +26,7 @@ static constexpr uint32_t RETURN_HOME_CONFIRM_MS = 3000;
 void SnkMower::setup() {
   ESP_LOGI(TAG, "Setting up SNK mower link (230400 8N1)");
   tx_mutex_ = xSemaphoreCreateMutex();
+  load_stored_pin();
 
   if (buzzer_pin_ != GPIO_NUM_NC) {
     gpio_set_direction(buzzer_pin_, GPIO_MODE_OUTPUT);
