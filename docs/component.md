@@ -77,6 +77,7 @@ Call them from lambdas (`id(my_mower).start_mowing();`):
 | `trim_edge()` | Edge trim `0x10000015` (only from the station) |
 | `key_start()`, `key_home()`, `key_ok()` | Front buttons: START/HOME arm a 3 s window, OK confirms. Wire them to `gpio` binary sensors on GPIO22/21/19 (`INPUT_PULLUP`, inverted) |
 | `set_display_night(bool)` | Night mode on/off |
+| `show_text(text, seconds)` | Shows up to 4 characters on the display for that time (digits, `-`, `_` and the letters the 7-segment font has); 0 s removes it |
 | `change_pin(old, new)` | Changes the PIN on the mower with the frames of the original settings menu (`0x30000006`, `0x30000009`, `0x30000010`, `0x30000007`). Both are 4-digit strings. The outcome is published on `command_result` (`pin: ok`, `pin: failed (old PIN rejected)`, …). The new PIN is stored in flash and used instead of `pin:` until the configuration carries the new PIN |
 
 ## Error codes
@@ -103,7 +104,7 @@ U13 reports errors as a bitmask. The display shows the code the manual lists for
 
 - **Link**: sends ESP_BOOT and polls at start, answers the mainboard's boot handshake, then sends a keepalive every 500 ms and the WiFi/BT status every second, like the original. A timer keeps the keepalive going while the main loop is blocked (e.g. during an OTA upload), so the mainboard never sees a gap of 3 s. Echoes of its own frames during mainboard boot are ignored.
 - **PIN**: sent when the mainboard asks for it (`{"lock":1}`) and once at link up; up to five retries if rejected, then the state shows `locked`.
-- **Display**: shows `boot`, then the state (`IdLE`, `Mow`, `Cut`, `HoME`, `ChAr`, `dock`, `Err` + code, `LoCK`), alternating with the battery percentage while mowing or charging; `byE` on power-off. Multiplexed at 2 ms per digit from a hardware timer, like the original.
+- **Display**: shows `boot`, then the state (`IdLE`, `Mow`, `Cut`, `HoME`, `ChAr`, `dock`, the manual's error code such as `E11`, `LoCK`), alternating with the battery percentage, and with `rAIn` while the rain sensor reads wet and the mower waits; `otA` during an update; `byE` on power-off. Multiplexed at 2 ms per digit from a hardware timer, like the original.
 - **Buzzer**: short beeps on key presses, a beep when mowing starts, a long one on errors.
 - **Rain**: same measurement as the original firmware, with a higher default threshold (4000 instead of 3000) and a dry hold time (see `rain_threshold`, `rain_dry_hold`); the state goes to the mainboard as `0x22000000` (1 dry, 2 raining), which starts the mainboard's own rain delay. The mainboard ignores it when its rain setting (`rain_en` in `0x330000A7`) is off; the component logs a warning then.
 - **Logging**: at DEBUG every non-periodic frame is logged as `TX {...}` / `RX {...}`, and the first 80 frames after boot are printed again 60 s after boot (the API log connects too late to see them). Mainboard log lines (`0x15000001`) appear as `MB log: ...`. Link statistics every 10 s at VERBOSE.

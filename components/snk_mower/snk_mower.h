@@ -103,6 +103,9 @@ class SnkMower : public Component, public uart::UARTDevice {
   // Error bitmask as text, and as the code the display shows ("E11", "EE").
   static std::string error_text(int error);
   static const char *error_display_code(int error);
+  // Shows up to 4 characters (digits, "-", "_" and the letters of the
+  // 7-segment font) for the given time; 0 s removes the text.
+  void show_text(const std::string &text, uint32_t seconds);
   // Debugging: sends any JSON object as a frame
   void send_raw_json(const std::string &json);
 
@@ -278,7 +281,9 @@ class SnkMower : public Component, public uart::UARTDevice {
   uint32_t display_off_timeout_ms_{0};
   uint32_t last_activity_ms_{0};
   uint32_t state_display_cycle_ms_{0};
-  bool state_show_alt_{false};
+  uint8_t display_phase_{0};
+  bool overlay_active_{false};
+  uint32_t overlay_until_ms_{0};
   bool shutdown_pending_{false};
   uint32_t shutdown_start_ms_{0};
   MowerState current_state_{MowerState::UNKNOWN};

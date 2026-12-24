@@ -114,7 +114,7 @@ Home Assistant gets:
 | **Start Mowing**, **Return to Dock**, **Stop**, **Trim Edge** | Buttons. Edge trim works only from the station |
 | Diagnostics | Cut/work area, operating time, battery health, rain delay, light level, model, serial number, mainboard firmware, WiFi signal (disabled by default) |
 
-The front buttons work as before: START or HOME, then OK within 3 s. The display shows the state and the battery level, and dims from 20:00 to 06:00. The red STOP button and the power switch are handled by the mainboard.
+The front buttons work as before: START or HOME, then OK within 3 s. The display shows the state and the battery level, and dims from sunset to sunrise (set `latitude` and `longitude` in the substitutions of the YAML). The red STOP button and the power switch are handled by the mainboard.
 
 ## Troubleshooting
 

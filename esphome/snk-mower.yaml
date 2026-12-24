@@ -5,6 +5,9 @@
 substitutions:
   name: mower
   friendly_name: Mower
+  # Where the mower lives, for the sunset/sunrise display dimming.
+  latitude: 52.2297°
+  longitude: 21.0122°
 
 external_components:
   # To test a branch, change @main to @<branch>.
@@ -56,38 +59,49 @@ api:
         new_pin: string
       then:
         - lambda: id(my_mower).change_pin(old_pin, new_pin);
+    # esphome.<name>_show_text: up to 4 characters on the display for a time.
+    - action: show_text
+      variables:
+        message: string
+        seconds: int
+      then:
+        - lambda: id(my_mower).show_text(message, seconds);
 
 ota:
   - platform: esphome
+    on_begin:
+      - lambda: 'id(my_mower).show_text("otA", 300);'
+    on_error:
+      - lambda: 'id(my_mower).show_text("Err", 5);'
 
 time:
   - platform: sntp
     id: mower_time
-    # Dim the display from 20:00 to 06:00.
-    on_time:
-      - seconds: 0
-        minutes: 0
-        hours: 20
-        then:
-          - switch.turn_on: display_night
-      - seconds: 0
-        minutes: 0
-        hours: 6
-        then:
-          - switch.turn_off: display_night
-    # After boot, once the clock is known, pick the mode for the current hour.
+    # After boot, once the clock is known, pick the display mode.
     on_time_sync:
       - if:
           condition:
             lambda: 'return !id(night_mode_initialized);'
           then:
-            - lambda: |-
-                id(night_mode_initialized) = true;
-                int h = id(mower_time).now().hour;
-                if (h >= 20 || h < 6)
-                  id(display_night).turn_on();
-                else
-                  id(display_night).turn_off();
+            - lambda: 'id(night_mode_initialized) = true;'
+            - if:
+                condition:
+                  sun.is_below_horizon:
+                then:
+                  - switch.turn_on: display_night
+                else:
+                  - switch.turn_off: display_night
+
+# The display is dimmed from sunset to sunrise at this place.
+sun:
+  latitude: ${latitude}
+  longitude: ${longitude}
+  on_sunset:
+    - then:
+        - switch.turn_on: display_night
+  on_sunrise:
+    - then:
+        - switch.turn_off: display_night
 
 globals:
   - id: night_mode_initialized

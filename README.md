@@ -14,7 +14,7 @@ The repository also documents the hardware, the original firmware of all three c
 | ✅ | PIN unlock (PIN set in the configuration) |
 | ✅ | Start mowing, return to the station, stop, edge trim from Home Assistant |
 | ✅ | Front buttons START, HOME, OK (START/HOME, then OK, as in the original) |
-| ✅ | 4-digit LED display: state, battery level, error code, flicker-free multiplexing, night dimming (20:00–06:00) |
+| ✅ | 4-digit LED display: state, battery level, error code, flicker-free multiplexing, night dimming (sunset to sunrise) |
 | ✅ | Buzzer |
 | ✅ | Rain sensor, reported to the mainboard (starts its rain delay) and to Home Assistant |
 | ✅ | State: idle, mowing, edge trimming, returning, charging, docked, error, locked |
