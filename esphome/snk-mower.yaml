@@ -20,7 +20,7 @@ esphome:
   friendly_name: ${friendly_name}
   project:
     name: neutrinus.snk-mower
-    version: "1.1.0"
+    version: "1.2.0"
 
 esp32:
   board: esp32dev
@@ -62,6 +62,14 @@ api:
         new_pin: string
       then:
         - lambda: id(my_mower).change_pin(old_pin, new_pin);
+    # esphome.<name>_set_pin: tells the firmware the PIN the mower already has,
+    # for a configuration without "pin:" (the ready-made firmware of the web
+    # installer). It does not change the PIN on the mower.
+    - action: set_pin
+      variables:
+        pin: string
+      then:
+        - lambda: id(my_mower).set_pin(pin);
     # esphome.<name>_set_zones: start points along the boundary wire. posN is
     # the position in % of the wire length, shareN the % of departures that
     # start there. The result shows in "Command Result", the configuration

@@ -20,6 +20,7 @@ The repository also documents the hardware, the original firmware of all three c
 | ✅ | State: idle, mowing, edge trimming, returning, charging, docked, error, locked |
 | ✅ | Battery level, error code and text, operating time, mowed area, device info, mainboard log |
 | 🧪 | Multi-zone start points from Home Assistant (not yet tried on a mower) |
+| ✅ | Ready-made firmware with a [web installer](https://neutrinus.github.io/lux-tools-rmr300/); WiFi and PIN are set afterwards |
 | ✅ | OTA updates over WiFi; a new firmware that cannot reach the mainboard is rolled back |
 | — | Red STOP button and power switch: handled by the mainboard, unchanged |
 

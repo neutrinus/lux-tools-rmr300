@@ -32,7 +32,7 @@ snk_mower:
 
 | Option | Default | |
 |---|---|---|
-| `pin` | **required** | The mower's 4-digit PIN, as a string |
+| `pin` | none | The mower's 4-digit PIN, as a string. Without it the PIN is given at run time with `set_pin()` and kept in flash |
 | `display_clk`, `display_mosi`, `display_cs` | 33, 25, 32 | Display shift-register pins |
 | `display_off_timeout` | 0 (never) | Minutes of inactivity after which the display goes blank (not while mowing, returning, charging or in error) |
 | `display_night_brightness` | 20 | Display brightness in night mode, % |
@@ -80,6 +80,7 @@ Call them from lambdas (`id(my_mower).start_mowing();`):
 | `set_display_night(bool)` | Night mode on/off |
 | `set_zones(enable, pos1..4, share1..4)` | Writes the multi-zone start points with `0x30000018`, reads them back with `0x300000A8` and reports `zones: ok` or `zones: failed (…)` on `command_result`. `posN` is the position along the wire in % of its length, `shareN` the % of departures from that point **[I]**; the distance fields (`meter_*`) are sent back as last read. Not yet tried on a mower |
 | `show_text(text, seconds)` | Shows up to 4 characters on the display for that time (digits, `-`, `_` and the letters the 7-segment font has); 0 s removes it |
+| `set_pin(pin)` | Tells the component the PIN the mower already has, when the configuration has no `pin:`. Stored in flash; does not change the PIN on the mower |
 | `change_pin(old, new)` | Changes the PIN on the mower with the frames of the original settings menu (`0x30000006`, `0x30000009`, `0x30000010`, `0x30000007`). Both are 4-digit strings. The outcome is published on `command_result` (`pin: ok`, `pin: failed (old PIN rejected)`, …). The new PIN is stored in flash and used instead of `pin:` until the configuration carries the new PIN |
 
 ## Firmware updates

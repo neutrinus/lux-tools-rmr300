@@ -36,7 +36,7 @@ enum class MowerState : uint8_t {
 
 class SnkMower : public Component, public uart::UARTDevice {
  public:
-  explicit SnkMower(const std::string &pin) : pin_(pin) {}
+  explicit SnkMower(const std::string &pin) : pin_(pin), config_pin_(pin) {}
 
   void setup() override;
   void loop() override;
@@ -101,6 +101,9 @@ class SnkMower : public Component, public uart::UARTDevice {
   // command_result sensor. The new PIN is kept in flash until the
   // configuration carries it too.
   void change_pin(const std::string &old_pin, const std::string &new_pin);
+  // Tells the component the PIN the mower already has (4 digits), without
+  // changing it on the mower. For a configuration without pin:. Kept in flash.
+  void set_pin(const std::string &pin);
   // Error bitmask as text, and as the code the display shows ("E11", "EE").
   static std::string error_text(int error);
   static const char *error_display_code(int error);
@@ -169,6 +172,7 @@ class SnkMower : public Component, public uart::UARTDevice {
     char pin[5];
   };
   void load_stored_pin();
+  void store_pin(const std::string &pin);
   void handle_pin_change_ack(uint32_t cmd, bool result);
   void pin_change_finish(const char *result);
   void publish_error(int error);
@@ -200,6 +204,7 @@ class SnkMower : public Component, public uart::UARTDevice {
   ESPPreferenceObject pin_pref_;
 
   std::string pin_;
+  std::string config_pin_;  // pin: of the configuration, may be empty
   Link link_{Link::WAIT_MB};
   bool pin_sent_{false};
   int pin_retries_{0};

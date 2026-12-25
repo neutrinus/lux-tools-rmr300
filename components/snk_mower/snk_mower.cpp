@@ -240,6 +240,9 @@ void SnkMower::send_init() {
 }
 
 void SnkMower::send_pin() {
+  pin_sent_ = true;
+  if (pin_.empty())  // no pin: in the configuration and none given with set_pin() yet
+    return;
   JsonDocument doc;
   doc["cmd"] = proto::ESP_PIN;
   doc["pwd"] = atoi(pin_.c_str());

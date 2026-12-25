@@ -32,10 +32,33 @@ void SnkMower::load_stored_pin() {
   stored.config_pin[4] = stored.pin[4] = 0;
   // The stored PIN only replaces the configured one it was changed from: once
   // the configuration carries a new PIN, the configuration wins again.
-  if (pin_ == stored.config_pin && valid_pin(stored.pin)) {
-    ESP_LOGW(TAG, "Using the PIN set by change_pin(); put it in the configuration (pin:) as well");
+  if (config_pin_ == stored.config_pin && valid_pin(stored.pin)) {
+    if (!config_pin_.empty())
+      ESP_LOGW(TAG, "Using the PIN set by change_pin(); put it in the configuration (pin:) as well");
     pin_ = stored.pin;
   }
+}
+
+void SnkMower::store_pin(const std::string &pin) {
+  StoredPin stored{};
+  strncpy(stored.config_pin, config_pin_.c_str(), 4);
+  strncpy(stored.pin, pin.c_str(), 4);
+  pin_pref_.save(&stored);
+  global_preferences->sync();
+}
+
+void SnkMower::set_pin(const std::string &pin) {
+  if (!valid_pin(pin)) {
+    pin_change_finish("pin: failed (a PIN is 4 digits)");
+    return;
+  }
+  ESP_LOGI(TAG, "PIN set");
+  store_pin(pin);
+  pin_ = pin;
+  // Answer a pending lock request with it.
+  pin_retries_ = 0;
+  if (current_state_ == MowerState::LOCKED)
+    pin_sent_ = false;
 }
 
 void SnkMower::change_pin(const std::string &old_pin, const std::string &new_pin) {
@@ -92,19 +115,7 @@ void SnkMower::handle_pin_change_ack(uint32_t cmd, bool result) {
     }
     // Keep the new PIN across restarts until the configuration has it too;
     // otherwise the next boot would send the old one and lock the mower.
-    StoredPin stored{};
-    strncpy(stored.config_pin, pin_.c_str(), 4);
-    strncpy(stored.pin, pin_change_new_.c_str(), 4);
-    // pin_ may itself come from an earlier change_pin(): keep the link to the
-    // configured PIN, not to the intermediate one.
-    StoredPin previous{};
-    if (pin_pref_.load(&previous)) {
-      previous.config_pin[4] = previous.pin[4] = 0;
-      if (pin_ == previous.pin)
-        strncpy(stored.config_pin, previous.config_pin, 4);
-    }
-    pin_pref_.save(&stored);
-    global_preferences->sync();
+    store_pin(pin_change_new_);
     pin_ = pin_change_new_;
     pin_change_finish("pin: ok");
   }
