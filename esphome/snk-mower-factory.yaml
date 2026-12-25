@@ -1,0 +1,36 @@
+# Ready-made firmware for the web installer (docs/install.md): no secrets
+# compiled in. WiFi is set from the installer page (Improv) or the fallback
+# hotspot, the PIN afterwards with the Home Assistant action
+# esphome.<name>_set_pin. Home Assistant can adopt the device, which copies
+# this configuration to the ESPHome dashboard for later changes.
+#
+# Built by .github/workflows/firmware.yml. To build it by hand, a secrets.yaml
+# with any values must exist, because snk-mower.yaml refers to it.
+
+packages:
+  base: !include snk-mower.yaml
+
+esphome:
+  name_add_mac_suffix: true
+
+dashboard_import:
+  package_import_url: github://neutrinus/lux-tools-rmr300/esphome/snk-mower-factory.yaml@main
+
+# The J1 header is UART0: the installer sets WiFi over it.
+logger:
+  baud_rate: 115200
+
+improv_serial:
+
+wifi:
+  ssid: !remove
+  password: !remove
+  ap:
+    ssid: ${friendly_name} Setup
+    password: !remove
+
+api:
+  encryption: !remove
+
+snk_mower:
+  pin: !remove

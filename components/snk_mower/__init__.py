@@ -65,6 +65,8 @@ CONF_MOWER_STATE = "mower_state"
 
 def validate_pin(value):
     value = cv.string(value)
+    if value == "":
+        return value
     if len(value) != 4 or not value.isdigit():
         raise cv.Invalid("PIN must be exactly 4 digits")
     return value
@@ -74,7 +76,8 @@ CONFIG_SCHEMA = (
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(SnkMower),
-            cv.Required(CONF_PIN): validate_pin,
+            # Without it the PIN is given at run time with set_pin().
+            cv.Optional(CONF_PIN, default=""): validate_pin,
             cv.Optional(CONF_DISPLAY_CLK, default=33): cv.int_range(0, 39),
             cv.Optional(CONF_DISPLAY_MOSI, default=25): cv.int_range(0, 39),
             cv.Optional(CONF_DISPLAY_CS, default=32): cv.int_range(0, 39),

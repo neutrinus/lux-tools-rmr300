@@ -1,0 +1,87 @@
+name: Firmware
+
+# Compiles both configurations on every pull request and push to main, with
+# the component of that commit. On a release it also publishes the ready-made
+# firmware and the web installer to GitHub Pages.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install ESPHome
+        run: pip install esphome
+      - name: Use the component of this commit
+        working-directory: esphome
+        run: |
+          cp secrets.yaml.example secrets.yaml
+          sed -i 's|api_key: .*|api_key: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="|' secrets.yaml
+          python3 - <<'PY'
+          import re
+          p = "snk-mower.yaml"
+          s = open(p).read()
+          new, n = re.subn(
+              r"  - source: github://neutrinus/lux-tools-rmr300@main:components\n    components: \[snk_mower\]\n    refresh: 1h\n",
+              "  - source:\n      type: local\n      path: ../components\n    components: [snk_mower]\n",
+              s,
+          )
+          assert n == 1, "external_components block not found"
+          open(p, "w").write(new)
+          PY
+      - name: Compile the example configuration
+        run: esphome compile esphome/snk-mower.yaml
+      - name: Compile the ready-made firmware
+        run: esphome compile esphome/snk-mower-factory.yaml
+      - name: Collect the web installer
+        run: |
+          mkdir -p site
+          cp web/index.html site/
+          cp esphome/.esphome/build/mower/build/firmware.factory.bin site/snk-mower.factory.bin
+          cp esphome/.esphome/build/mower/build/firmware.ota.bin site/snk-mower.ota.bin
+          version="${{ github.event.release.tag_name || github.sha }}"
+          cat > site/manifest.json <<JSON
+          {
+            "name": "SNK mower (ESPHome)",
+            "version": "${version}",
+            "new_install_prompt_erase": true,
+            "builds": [
+              { "chipFamily": "ESP32", "parts": [{ "path": "snk-mower.factory.bin", "offset": 0 }] }
+            ]
+          }
+          JSON
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: site
+      - if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  publish:
+    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

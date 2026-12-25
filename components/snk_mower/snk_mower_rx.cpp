@@ -122,7 +122,10 @@ void SnkMower::handle_json(const JsonDocument &doc) {
     case proto::MB_LOCK: {
       bool locked = (doc["lock"] | 0) != 0;
       // U13 asks for the PIN; the original sends it once the user has typed it.
-      if (locked && pin_retries_ < 5) {
+      if (locked && pin_.empty()) {
+        ESP_LOGW(TAG, "MB locked and no PIN is set: call set_pin()");
+        publish_mower_state(MowerState::LOCKED);
+      } else if (locked && pin_retries_ < 5) {
         ESP_LOGI(TAG, "MB locked, sending PIN");
         send_pin();
       }

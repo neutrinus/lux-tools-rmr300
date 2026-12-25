@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SNK mower: install ESPHome</title>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+      .warn { border-left: 4px solid #c60; padding: 0.5rem 1rem; background: #fff6ec; }
+      esp-web-install-button { display: block; margin: 1.5rem 0; }
+    </style>
+    <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+  </head>
+  <body>
+    <h1>ESPHome for SNK robot mowers</h1>
+    <p>
+      Installs the ready-made firmware on the display board (ESP32) of a Lux Tools A-RMR-300-24 or one of its
+      rebrands, over a USB-to-serial adapter on the J1 header. Needs Chrome or Edge on a computer.
+    </p>
+    <p class="warn">
+      Back up the original firmware first and wire the adapter as described in the
+      <a href="https://github.com/neutrinus/lux-tools-rmr300/blob/main/docs/install.md">installation guide</a>.
+      The installer erases the ESP32.
+    </p>
+    <esp-web-install-button manifest="manifest.json"></esp-web-install-button>
+    <ol>
+      <li>Put the ESP32 in bootloader mode (J1 pin <code>P</code> to GND while powering on), then press the button.</li>
+      <li>After the installation, power-cycle the board and enter your WiFi in the same dialog.</li>
+      <li>Add the device in Home Assistant (it is discovered as an ESPHome device).</li>
+      <li>
+        Give it the mower's PIN: run the action <code>esphome.&lt;device&gt;_set_pin</code> with
+        <code>pin: "1234"</code> from Developer tools.
+      </li>
+    </ol>
+    <p><a href="https://github.com/neutrinus/lux-tools-rmr300">Project on GitHub</a></p>
+  </body>
+</html>

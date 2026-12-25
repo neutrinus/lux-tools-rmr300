@@ -4,6 +4,11 @@ The ESPHome firmware replaces the original firmware of the **ESP32 on the displa
 
 The first flash needs a cable to the ESP32. Every later update goes over WiFi (OTA).
 
+## Two ways to install
+
+- **Web installer** (no ESPHome needed for the first flash): a ready-made firmware, flashed from the browser at <https://neutrinus.github.io/lux-tools-rmr300/>. It has no WiFi password or PIN compiled in: WiFi is entered in the installer (or through the `Mower Setup` hotspot), the PIN afterwards with the Home Assistant action `esphome.<device>_set_pin`. Do steps 1 and 2 below, press the button on that page instead of steps 3 and 4, then continue at step 5. Home Assistant offers to adopt the device, which copies [snk-mower-factory.yaml](../esphome/snk-mower-factory.yaml) to the ESPHome dashboard for later changes and updates.
+- **Your own build**: everything below. WiFi, API key and PIN are in `secrets.yaml`.
+
 ## What you need
 
 - The mower's **PIN**. If you do not know it, see [pin-recovery.md](pin-recovery.md).
