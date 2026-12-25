@@ -188,6 +188,20 @@ void SnkMower::set_display_text(const char *text) {
   }
 }
 
+void SnkMower::show_text(const std::string &text, uint32_t seconds) {
+  if (seconds == 0) {
+    overlay_until_ms_ = millis();  // display_loop() restores the state text
+    return;
+  }
+  char buf[DIGITS + 1];
+  snprintf(buf, sizeof(buf), "%-4s", text.c_str());
+  set_display_text(buf);
+  overlay_active_ = true;
+  overlay_until_ms_ = millis() + seconds * 1000UL;
+  display_off_ = false;
+  last_activity_ms_ = millis();
+}
+
 void SnkMower::set_display_number(int value) {
   char buf[8];
   snprintf(buf, sizeof(buf), "%4d", std::min(9999, std::max(0, value)));
@@ -207,6 +221,16 @@ void SnkMower::display_loop(uint32_t now) {
     display_off_ = true;
   }
 
+  // A text from show_text() stays until its time is up.
+  if (overlay_active_) {
+    if ((int32_t) (now - overlay_until_ms_) < 0)
+      return;
+    overlay_active_ = false;
+    state_display_cycle_ms_ = now;
+    if (current_state_ == MowerState::ERROR_STATE || current_state_ == MowerState::LOCKED)
+      publish_mower_state(current_state_);
+  }
+
   // Alternate between the state text and the battery percentage.
   if (display_off_ || shutdown_pending_ || current_state_ == MowerState::UNKNOWN ||
       current_state_ == MowerState::ERROR_STATE || current_state_ == MowerState::LOCKED)
@@ -214,9 +238,15 @@ void SnkMower::display_loop(uint32_t now) {
   if ((int32_t) (now - state_display_cycle_ms_) < 0)
     return;
   state_display_cycle_ms_ = now + STATE_CYCLE_MS;
-  state_show_alt_ = !state_show_alt_;
-  if (state_show_alt_)
+  // State text, battery %, and "rAIn" while the rain sensor keeps the mower in.
+  bool waiting = current_state_ == MowerState::DOCKED || current_state_ == MowerState::CHARGING ||
+                 current_state_ == MowerState::IDLE;
+  uint8_t phases = (waiting && rain_state_ == RAIN_WET) ? 3 : 2;
+  display_phase_ = (display_phase_ + 1) % phases;
+  if (display_phase_ == 1)
     set_display_number(battery_percent_);
+  else if (display_phase_ == 2)
+    set_display_text("rAIn");
   else
     set_display_text(STATE_DISPLAY[static_cast<int>(current_state_)]);
 }
@@ -238,11 +268,12 @@ void SnkMower::publish_mower_state(MowerState state) {
   if (mower_state_sensor_)
     mower_state_sensor_->publish_state(STATE_NAMES[static_cast<int>(state)]);
 
-  if (shutdown_pending_)
+  if (shutdown_pending_ || overlay_active_)
     return;
   if (state == MowerState::ERROR_STATE) {
+    // The codes of the manual (E11, E2, ...), not the raw bitmask.
     char buf[8];
-    snprintf(buf, sizeof(buf), "E%-3d", std::min(999, std::max(0, error_code_)));
+    snprintf(buf, sizeof(buf), "%-4s", error_display_code(error_code_));
     set_display_text(buf);
   } else if (changed) {
     if (state == MowerState::MOWING || state == MowerState::TRIMMING || state == MowerState::CHARGING)
@@ -252,17 +283,17 @@ void SnkMower::publish_mower_state(MowerState state) {
   }
   if (changed) {
     state_display_cycle_ms_ = millis() + STATE_CYCLE_MS;
-    state_show_alt_ =
-        state == MowerState::MOWING || state == MowerState::TRIMMING || state == MowerState::CHARGING;
+    display_phase_ =
+        (state == MowerState::MOWING || state == MowerState::TRIMMING || state == MowerState::CHARGING) ? 1 : 0;
   }
 }
 
 void SnkMower::buzz(int duration_ms) {
   if (buzzer_pin_ == GPIO_NUM_NC)
     return;
+  // Not delay(): that would hold the main loop, and with it the UART.
   gpio_set_level(buzzer_pin_, 1);
-  delay(duration_ms);
-  gpio_set_level(buzzer_pin_, 0);
+  set_timeout("buzz", duration_ms, [this]() { gpio_set_level(buzzer_pin_, 0); });
 }
 
 }  // namespace snk_mower

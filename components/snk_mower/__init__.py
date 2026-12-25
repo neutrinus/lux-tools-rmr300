@@ -42,6 +42,19 @@ CONF_ON_MINUTES = "on_minutes"
 CONF_BAT_HEALTH = "bat_health"
 CONF_RAIN_DELAY = "rain_delay"
 
+CONF_RAIN_STATE = "rain_state"
+CONF_BORDER_STATE = "border_state"
+CONF_STOP_STATE = "stop_state"
+CONF_BAT_LV = "bat_lv"
+CONF_BAT_CTIME = "bat_ctime"
+CONF_BAT_DTIME = "bat_dtime"
+CONF_BAT_MIN_TEMP = "bat_min_temp"
+CONF_CURRENT_AREA = "current_area"
+CONF_CUR_MINUTES = "cur_minutes"
+CONF_ERROR_TEXT = "error_text"
+CONF_ZONES = "zones"
+CONF_MB_LOG = "mb_log"
+CONF_COMMAND_RESULT = "command_result"
 CONF_DEVICE_NAME = "device_name"
 CONF_MODEL = "model"
 CONF_SERIAL = "serial"
@@ -138,6 +151,79 @@ CONFIG_SCHEMA = (
                 accuracy_decimals=0,
                 entity_category="diagnostic",
             ),
+            # Rain state as U13 sees it. Raw value of "rain_state" in the status frame.
+            cv.Optional(CONF_RAIN_STATE): sensor.sensor_schema(
+                icon="mdi:weather-pouring",
+                accuracy_decimals=0,
+                entity_category="diagnostic",
+            ),
+            # Boundary wire signal state. Raw value of "border_state" in the status frame.
+            cv.Optional(CONF_BORDER_STATE): sensor.sensor_schema(
+                icon="mdi:vector-polyline",
+                accuracy_decimals=0,
+                entity_category="diagnostic",
+            ),
+            # STOP button state. Raw value of "stop_state" in the status frame.
+            cv.Optional(CONF_STOP_STATE): sensor.sensor_schema(
+                icon="mdi:stop-circle-outline",
+                accuracy_decimals=0,
+                entity_category="diagnostic",
+            ),
+            # Battery level (raw). Raw value of "bat_lv" in the status frame.
+            cv.Optional(CONF_BAT_LV): sensor.sensor_schema(
+                icon="mdi:battery",
+                accuracy_decimals=0,
+                entity_category="diagnostic",
+            ),
+            # Battery charge time. Raw value of "bat_ctime" in the status frame.
+            cv.Optional(CONF_BAT_CTIME): sensor.sensor_schema(
+                icon="mdi:battery-charging",
+                accuracy_decimals=0,
+                entity_category="diagnostic",
+            ),
+            # Battery discharge time. Raw value of "bat_dtime" in the status frame.
+            cv.Optional(CONF_BAT_DTIME): sensor.sensor_schema(
+                icon="mdi:battery-arrow-down",
+                accuracy_decimals=0,
+                entity_category="diagnostic",
+            ),
+            # Battery minimum temperature. Raw value of "bat_min_temp" in the status frame.
+            cv.Optional(CONF_BAT_MIN_TEMP): sensor.sensor_schema(
+                icon="mdi:thermometer-low",
+                accuracy_decimals=0,
+                entity_category="diagnostic",
+            ),
+            # Area cut in this session. Raw value of "current_area" in the status frame.
+            cv.Optional(CONF_CURRENT_AREA): sensor.sensor_schema(
+                icon="mdi:grass",
+                accuracy_decimals=0,
+                entity_category="diagnostic",
+            ),
+            # Minutes mowed in this session. Raw value of "cur_minutes" in the status frame.
+            cv.Optional(CONF_CUR_MINUTES): sensor.sensor_schema(
+                icon="mdi:timer-play-outline",
+                accuracy_decimals=0,
+                entity_category="diagnostic",
+            ),
+            # Error bitmask as text, e.g. "No boundary signal (E11)".
+            cv.Optional(CONF_ERROR_TEXT): text_sensor.text_sensor_schema(
+                icon="mdi:alert-circle-outline",
+            ),
+            # Multi-zone start points as the mower reports them.
+            cv.Optional(CONF_ZONES): text_sensor.text_sensor_schema(
+                icon="mdi:map-marker-path",
+                entity_category="diagnostic",
+            ),
+            # Last log line of the mainboard (0x15000001).
+            cv.Optional(CONF_MB_LOG): text_sensor.text_sensor_schema(
+                icon="mdi:text-box-outline",
+                entity_category="diagnostic",
+            ),
+            # Outcome of the last start/dock/stop/trim command.
+            cv.Optional(CONF_COMMAND_RESULT): text_sensor.text_sensor_schema(
+                icon="mdi:check-network-outline",
+                entity_category="diagnostic",
+            ),
             cv.Optional(CONF_RAINING): binary_sensor.binary_sensor_schema(
                 device_class="moisture",
             ),
@@ -223,6 +309,21 @@ async def to_code(config):
     if config[CONF_DISPLAY_OFF_TIMEOUT] > 0:
         cg.add(var.set_display_off_timeout(config[CONF_DISPLAY_OFF_TIMEOUT]))
 
+    for key in [
+        CONF_RAIN_STATE,
+        CONF_BORDER_STATE,
+        CONF_STOP_STATE,
+        CONF_BAT_LV,
+        CONF_BAT_CTIME,
+        CONF_BAT_DTIME,
+        CONF_BAT_MIN_TEMP,
+        CONF_CURRENT_AREA,
+        CONF_CUR_MINUTES,
+    ]:
+        if key in config:
+            sens = await sensor.new_sensor(config[key])
+            cg.add(var.add_status_sensor(key, sens))
+
     for key, setter in [
         (CONF_BATTERY_LEVEL, "set_battery_level_sensor"),
         (CONF_ERROR_CODE, "set_error_code_sensor"),
@@ -257,6 +358,10 @@ async def to_code(config):
         (CONF_FIRMWARE_VERSION, "set_firmware_version_sensor"),
         (CONF_BATTERY_NAME, "set_battery_name_sensor"),
         (CONF_MOWER_STATE, "set_mower_state_sensor"),
+        (CONF_ERROR_TEXT, "set_error_text_sensor"),
+        (CONF_ZONES, "set_zones_sensor"),
+        (CONF_MB_LOG, "set_mb_log_sensor"),
+        (CONF_COMMAND_RESULT, "set_command_result_sensor"),
     ]:
         if key in config:
             sens = await text_sensor.new_text_sensor(config[key])

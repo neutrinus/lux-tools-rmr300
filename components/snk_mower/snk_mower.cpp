@@ -26,6 +26,7 @@ static constexpr uint32_t RETURN_HOME_CONFIRM_MS = 3000;
 void SnkMower::setup() {
   ESP_LOGI(TAG, "Setting up SNK mower link (230400 8N1)");
   tx_mutex_ = xSemaphoreCreateMutex();
+  load_stored_pin();
 
   if (buzzer_pin_ != GPIO_NUM_NC) {
     gpio_set_direction(buzzer_pin_, GPIO_MODE_OUTPUT);
@@ -73,6 +74,7 @@ void SnkMower::loop() {
   if (rain_adc_ != nullptr)
     rain_loop(now);
   display_loop(now);
+  rollback_loop(now);
   // A return-to-dock is waiting for the stop to be confirmed; if U13 never
   // reports it (e.g. it was already stopped), send HOME anyway.
   if (return_pending_ && now - return_stop_ms_ >= RETURN_HOME_CONFIRM_MS) {
@@ -284,11 +286,13 @@ void SnkMower::start_mowing() {
   // Same as a user pressing START, then OK.
   ESP_LOGI(TAG, "Start mowing");
   return_pending_ = false;
+  expect_command(Command::START);
   send_cmd(proto::KEY_SELECT);
   set_timeout("key_confirm", 500, [this]() { send_cmd(proto::KEY_START_CONFIRM); });
 }
 
 void SnkMower::return_to_dock() {
+  expect_command(Command::DOCK);
   // U13 ignores the HOME/OK key sequence while it is mowing (state 8) or edge
   // trimming (state 16): the mower has to be stopped first. Send a remote stop
   // and let handle_status() send HOME once U13 reports that it stopped.
@@ -312,13 +316,53 @@ void SnkMower::send_home_sequence() {
 void SnkMower::stop_mowing() {
   ESP_LOGI(TAG, "Stop");
   return_pending_ = false;
+  expect_command(Command::STOP);
   send_cmd(proto::REMOTE_STOP);
 }
 
 void SnkMower::trim_edge() {
   // U13 ignores this outside the station ("trim command, but robot not in station, ignore").
   ESP_LOGI(TAG, "Edge trim");
+  expect_command(Command::TRIM);
   send_cmd(proto::REMOTE_EDGE);
+}
+
+void SnkMower::expect_command(Command c) {
+  pending_command_ = c;
+  set_timeout("command_result", COMMAND_TIMEOUT_MS, [this]() {
+    if (pending_command_ != Command::NONE)
+      finish_command(command_done());
+  });
+}
+
+bool SnkMower::command_done() const {
+  switch (pending_command_) {
+    case Command::START:
+      return state_ == 8;
+    case Command::DOCK:
+      return state_ == 9 || state_ == 10 || station_;
+    case Command::STOP:
+      return state_ != 8 && state_ != 9 && state_ != 16;
+    case Command::TRIM:
+      return state_ == 16;
+    default:
+      return false;
+  }
+}
+
+void SnkMower::finish_command(bool ok) {
+  static const char *const NAMES[] = {"", "start", "dock", "stop", "trim"};
+  char buf[48];
+  if (ok) {
+    snprintf(buf, sizeof(buf), "%s: ok", NAMES[(int) pending_command_]);
+  } else {
+    snprintf(buf, sizeof(buf), "%s: failed (state %d, error %d)", NAMES[(int) pending_command_], state_, error_code_);
+  }
+  ESP_LOGI(TAG, "Command result: %s", buf);
+  pending_command_ = Command::NONE;
+  cancel_timeout("command_result");
+  if (command_result_sensor_)
+    command_result_sensor_->publish_state(buf);
 }
 
 // Front buttons: START=GPIO22, HOME=GPIO21, OK=GPIO19, active low. Like the

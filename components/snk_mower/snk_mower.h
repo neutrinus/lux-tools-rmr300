@@ -11,6 +11,7 @@
 #include <driver/spi_master.h>
 #include <esp_adc/adc_oneshot.h>
 #include <ArduinoJson.h>
+#include "esphome/core/preferences.h"
 #include <string>
 #include <vector>
 #include <esp_timer.h>
@@ -80,6 +81,12 @@ class SnkMower : public Component, public uart::UARTDevice {
   void set_firmware_version_sensor(text_sensor::TextSensor *s) { firmware_version_sensor_ = s; }
   void set_battery_name_sensor(text_sensor::TextSensor *s) { battery_name_sensor_ = s; }
   void set_mower_state_sensor(text_sensor::TextSensor *s) { mower_state_sensor_ = s; }
+  void set_error_text_sensor(text_sensor::TextSensor *s) { error_text_sensor_ = s; }
+  void set_zones_sensor(text_sensor::TextSensor *s) { zones_sensor_ = s; }
+  void set_mb_log_sensor(text_sensor::TextSensor *s) { mb_log_sensor_ = s; }
+  void set_command_result_sensor(text_sensor::TextSensor *s) { command_result_sensor_ = s; }
+  // A status-frame field published as it comes (key is a string literal).
+  void add_status_sensor(const char *key, sensor::Sensor *s) { status_sensors_.push_back({key, s}); }
 
   // Actions (HA buttons)
   void start_mowing();
@@ -90,6 +97,26 @@ class SnkMower : public Component, public uart::UARTDevice {
   void key_start() { arm_key(KEY_START); }
   void key_home() { arm_key(KEY_HOME); }
   void key_ok();
+  // Changes the PIN on the mower (4 digits each). The result goes to the
+  // command_result sensor. The new PIN is kept in flash until the
+  // configuration carries it too.
+  void change_pin(const std::string &old_pin, const std::string &new_pin);
+  // Error bitmask as text, and as the code the display shows ("E11", "EE").
+  static std::string error_text(int error);
+  static const char *error_display_code(int error);
+  // Shows up to 4 characters (digits, "-", "_" and the letters of the
+  // 7-segment font) for the given time; 0 s removes the text.
+  void show_text(const std::string &text, uint32_t seconds);
+  // Multi-zone start points: the mower follows the wire to a start point
+  // before it begins to mow. pos = position of each of the four points along
+  // the wire in % of its length, share = % of the departures that use it.
+  // The result goes to the command_result sensor, the configuration the
+  // mower reports to the zones sensor.
+  void set_zones(bool enable, int pos1, int pos2, int pos3, int pos4, int share1, int share2, int share3,
+                 int share4);
+  // True once U13 has answered the device-info poll sent at link-up: frames
+  // go both ways. Used to confirm a new firmware (OTA rollback).
+  bool link_verified() const { return link_verified_; }
   // Debugging: sends any JSON object as a frame
   void send_raw_json(const std::string &json);
 
@@ -123,7 +150,54 @@ class SnkMower : public Component, public uart::UARTDevice {
   static constexpr uint32_t RETURN_HOME_SETTLE_MS = 500;
   void send_home_sequence();
   bool return_pending_{false};
+
+  // Outcome of an HA command: "<command>: ok" as soon as U13 reports the
+  // expected state, "<command>: failed" if it has not within the timeout.
+  enum class Command : uint8_t { NONE, START, DOCK, STOP, TRIM };
+  static constexpr uint32_t COMMAND_TIMEOUT_MS = 15000;
+  void expect_command(Command c);
+  bool command_done() const;
+  void finish_command(bool ok);
+  Command pending_command_{Command::NONE};
   uint32_t return_stop_ms_{0};
+
+  // PIN change (snk_mower_settings.cpp)
+  enum class PinChange : uint8_t { IDLE, WAIT_OLD_ACK, WAIT_NEW_ACK };
+  static constexpr uint32_t PIN_CHANGE_TIMEOUT_MS = 5000;
+  struct StoredPin {
+    char config_pin[5];  // the configured PIN the change started from
+    char pin[5];
+  };
+  void load_stored_pin();
+  void handle_pin_change_ack(uint32_t cmd, bool result);
+  void pin_change_finish(const char *result);
+  void publish_error(int error);
+  // Multi-zone configuration as U13 last reported it (0x330000A8).
+  struct Zones {
+    bool known{false};
+    bool enable{false};
+    bool automatic{false};
+    int meter_en{0};
+    int pos[4]{0, 0, 0, 0};
+    int share[4]{0, 0, 0, 0};
+    int meter[4]{1000, 1000, 1000, 1000};
+  };
+  void handle_zones(const JsonDocument &doc);
+  Zones zones_;
+  Zones zones_wanted_;
+  bool zones_pending_{false};
+
+  // OTA rollback (snk_mower_settings.cpp): a new firmware that cannot talk to
+  // U13 must not be confirmed, or the next power-on ends after 16 s with no
+  // way to update again.
+  static constexpr uint32_t ROLLBACK_AFTER_MS = 5 * 60 * 1000;
+  void rollback_loop(uint32_t now);
+  bool link_verified_{false};
+  bool rollback_checked_{false};
+  PinChange pin_change_{PinChange::IDLE};
+  std::string pin_change_old_;
+  std::string pin_change_new_;
+  ESPPreferenceObject pin_pref_;
 
   std::string pin_;
   Link link_{Link::WAIT_MB};
@@ -240,7 +314,9 @@ class SnkMower : public Component, public uart::UARTDevice {
   uint32_t display_off_timeout_ms_{0};
   uint32_t last_activity_ms_{0};
   uint32_t state_display_cycle_ms_{0};
-  bool state_show_alt_{false};
+  uint8_t display_phase_{0};
+  bool overlay_active_{false};
+  uint32_t overlay_until_ms_{0};
   bool shutdown_pending_{false};
   uint32_t shutdown_start_ms_{0};
   MowerState current_state_{MowerState::UNKNOWN};
@@ -268,6 +344,15 @@ class SnkMower : public Component, public uart::UARTDevice {
   text_sensor::TextSensor *firmware_version_sensor_{nullptr};
   text_sensor::TextSensor *battery_name_sensor_{nullptr};
   text_sensor::TextSensor *mower_state_sensor_{nullptr};
+  text_sensor::TextSensor *error_text_sensor_{nullptr};
+  text_sensor::TextSensor *zones_sensor_{nullptr};
+  text_sensor::TextSensor *mb_log_sensor_{nullptr};
+  text_sensor::TextSensor *command_result_sensor_{nullptr};
+  struct StatusSensor {
+    const char *key;
+    sensor::Sensor *sensor;
+  };
+  std::vector<StatusSensor> status_sensors_;
 };
 
 }  // namespace snk_mower

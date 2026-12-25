@@ -11,15 +11,16 @@ The repository also documents the hardware, the original firmware of all three c
 | | Feature |
 |---|---|
 | ✅ | Link to the mainboard: boot handshake, keepalive, resync after an OTA update without switching the mower off |
-| ✅ | PIN unlock (PIN set in the configuration) |
+| ✅ | PIN unlock (PIN set in the configuration), PIN change from Home Assistant |
 | ✅ | Start mowing, return to the station, stop, edge trim from Home Assistant |
 | ✅ | Front buttons START, HOME, OK (START/HOME, then OK, as in the original) |
-| ✅ | 4-digit LED display: state, battery level, error code, flicker-free multiplexing, night dimming (20:00–06:00) |
+| ✅ | 4-digit LED display: state, battery level, error code, flicker-free multiplexing, night dimming (sunset to sunrise) |
 | ✅ | Buzzer |
 | ✅ | Rain sensor, reported to the mainboard (starts its rain delay) and to Home Assistant |
 | ✅ | State: idle, mowing, edge trimming, returning, charging, docked, error, locked |
-| ✅ | Battery level, error code, operating time, mowed area, device info |
-| ✅ | OTA updates over WiFi |
+| ✅ | Battery level, error code and text, operating time, mowed area, device info, mainboard log |
+| 🧪 | Multi-zone start points from Home Assistant (not yet tried on a mower) |
+| ✅ | OTA updates over WiFi; a new firmware that cannot reach the mainboard is rolled back |
 | — | Red STOP button and power switch: handled by the mainboard, unchanged |
 
 ## Supported mowers
@@ -54,6 +55,7 @@ You need the mower's PIN. If you do not know it: [docs/pin-recovery.md](docs/pin
 |---|---|
 | [docs/install.md](docs/install.md) | Installing and updating ESPHome on the mower |
 | [docs/component.md](docs/component.md) | The `snk_mower` component: options, entities, actions |
+| [docs/homeassistant.md](docs/homeassistant.md) | Home Assistant package: notifications, service counters, start-point rotation, native `lawn_mower` entity |
 | [docs/hardware.md](docs/hardware.md) | Boards, chips, connectors, pinouts, display, rain sensor |
 | [docs/disassembly.md](docs/disassembly.md) | Opening the mower |
 | [docs/protocol.md](docs/protocol.md) | The display ↔ mainboard UART protocol: frames, handshake, commands, states |
@@ -89,3 +91,7 @@ Documentation produced through reverse engineering for interoperability and educ
 - [Sdahl1234/Sunseeker-lawn-mower](https://github.com/Sdahl1234/Sunseeker-lawn-mower): Home Assistant integration for the Sunseeker cloud, which the original ESP32 firmware speaks ("OLD" models).
 - [OlliKantola/Sunseeker_LawnMower_Control](https://github.com/OlliKantola/Sunseeker_LawnMower_Control): Sunseeker cloud MQTT command list.
 - SK Robot service documents: [1](https://www.sk-robot.com/uploads/202109/18/210918101541646.pdf), [2](https://www.sk-robot.com/uploads/202109/18/210918101451197.pdf).
+
+## License
+
+[GPL-3.0-or-later](LICENSE). The firmware dumps under `dumps/` and the manual under `docs/reference/` are the manufacturer's and are not covered by it.

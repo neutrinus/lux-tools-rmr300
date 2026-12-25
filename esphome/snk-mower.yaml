@@ -5,6 +5,9 @@
 substitutions:
   name: mower
   friendly_name: Mower
+  # Where the mower lives, for the sunset/sunrise display dimming.
+  latitude: 52.2297°
+  longitude: 21.0122°
 
 external_components:
   # To test a branch, change @main to @<branch>.
@@ -15,6 +18,9 @@ external_components:
 esphome:
   name: ${name}
   friendly_name: ${friendly_name}
+  project:
+    name: neutrinus.snk-mower
+    version: "1.1.0"
 
 esp32:
   board: esp32dev
@@ -32,6 +38,9 @@ logger:
 wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
+  # Never reboot for lack of WiFi: a reboot makes the mainboard replay its
+  # boot sequence, and the mower leaves WiFi range while it works.
+  reboot_timeout: 0s
   ap:
     ssid: ${friendly_name} Fallback Hotspot
     password: !secret ap_password
@@ -41,40 +50,101 @@ captive_portal:
 api:
   encryption:
     key: !secret api_key
+  # Never reboot because Home Assistant is away.
+  reboot_timeout: 0s
+  actions:
+    # Home Assistant action esphome.<name>_change_pin: changes the PIN on the
+    # mower. The result shows in "Command Result". Afterwards put the new PIN
+    # in secrets.yaml (mower_pin) too.
+    - action: change_pin
+      variables:
+        old_pin: string
+        new_pin: string
+      then:
+        - lambda: id(my_mower).change_pin(old_pin, new_pin);
+    # esphome.<name>_set_zones: start points along the boundary wire. posN is
+    # the position in % of the wire length, shareN the % of departures that
+    # start there. The result shows in "Command Result", the configuration
+    # the mower reports in "Zones".
+    - action: set_zones
+      variables:
+        enable: bool
+        pos1: int
+        pos2: int
+        pos3: int
+        pos4: int
+        share1: int
+        share2: int
+        share3: int
+        share4: int
+      then:
+        - lambda: id(my_mower).set_zones(enable, pos1, pos2, pos3, pos4, share1, share2, share3, share4);
+    # esphome.<name>_show_text: up to 4 characters on the display for a time.
+    - action: show_text
+      variables:
+        message: string
+        seconds: int
+      then:
+        - lambda: id(my_mower).show_text(message, seconds);
+
+# A new firmware is only kept once the mainboard has answered it. Without
+# that it is rolled back after 5 min (needs a bootloader with rollback
+# support: the log line "Bootloader rollback" at boot tells).
+safe_mode:
+  boot_is_good_after: 15min
+  boot_is_good_on_shutdown: false
+
+interval:
+  - interval: 5s
+    then:
+      - if:
+          condition:
+            lambda: 'return !id(firmware_confirmed) && id(my_mower).link_verified();'
+          then:
+            - lambda: 'id(firmware_confirmed) = true;'
+            - safe_mode.mark_successful:
 
 ota:
   - platform: esphome
+    on_begin:
+      - lambda: 'id(my_mower).show_text("otA", 300);'
+    on_error:
+      - lambda: 'id(my_mower).show_text("Err", 5);'
 
 time:
   - platform: sntp
     id: mower_time
-    # Dim the display from 20:00 to 06:00.
-    on_time:
-      - seconds: 0
-        minutes: 0
-        hours: 20
-        then:
-          - switch.turn_on: display_night
-      - seconds: 0
-        minutes: 0
-        hours: 6
-        then:
-          - switch.turn_off: display_night
-    # After boot, once the clock is known, pick the mode for the current hour.
+    # After boot, once the clock is known, pick the display mode.
     on_time_sync:
       - if:
           condition:
             lambda: 'return !id(night_mode_initialized);'
           then:
-            - lambda: |-
-                id(night_mode_initialized) = true;
-                int h = id(mower_time).now().hour;
-                if (h >= 20 || h < 6)
-                  id(display_night).turn_on();
-                else
-                  id(display_night).turn_off();
+            - lambda: 'id(night_mode_initialized) = true;'
+            - if:
+                condition:
+                  sun.is_below_horizon:
+                then:
+                  - switch.turn_on: display_night
+                else:
+                  - switch.turn_off: display_night
+
+# The display is dimmed from sunset to sunrise at this place.
+sun:
+  latitude: ${latitude}
+  longitude: ${longitude}
+  on_sunset:
+    - then:
+        - switch.turn_on: display_night
+  on_sunrise:
+    - then:
+        - switch.turn_off: display_night
 
 globals:
+  - id: firmware_confirmed
+    type: bool
+    restore_value: no
+    initial_value: 'false'
   - id: night_mode_initialized
     type: bool
     restore_value: no
@@ -105,8 +175,14 @@ snk_mower:
     name: "Battery"
   error_code:
     name: "Error Code"  # 0 = no error
+  error_text:
+    name: "Error"  # e.g. "No boundary signal (E11)"
   raining:
     name: "Raining"
+  zones:
+    name: "Zones"  # e.g. "on: 0%/50, 50%/50, 0%/50, 50%/50"
+  command_result:
+    name: "Command Result"  # e.g. "start: ok", "dock: failed (state 7, error 16)"
 
   # Diagnostics, disabled in Home Assistant by default
   cut_area:
@@ -132,6 +208,36 @@ snk_mower:
     disabled_by_default: true
   light_level:
     name: "Light Level"
+    disabled_by_default: true
+  rain_state:
+    name: "Rain State (Mainboard)"
+    disabled_by_default: true
+  border_state:
+    name: "Boundary Signal State"
+    disabled_by_default: true
+  stop_state:
+    name: "Stop State"
+    disabled_by_default: true
+  bat_lv:
+    name: "Battery Level Raw"
+    disabled_by_default: true
+  bat_ctime:
+    name: "Battery Charge Time"
+    disabled_by_default: true
+  bat_dtime:
+    name: "Battery Discharge Time"
+    disabled_by_default: true
+  bat_min_temp:
+    name: "Battery Min Temperature"
+    disabled_by_default: true
+  current_area:
+    name: "Session Area"
+    disabled_by_default: true
+  cur_minutes:
+    name: "Session Minutes"
+    disabled_by_default: true
+  mb_log:
+    name: "Mainboard Log"
     disabled_by_default: true
   device_name:
     name: "Device Name"

@@ -59,6 +59,11 @@ All entities are optional; add the ones you want with at least a `name`. Standar
 | `bat_health` | sensor, % | Diagnostic |
 | `light_level` | sensor | Mainboard light level. Diagnostic |
 | `rain_adc` | sensor | Raw rain-sensor average. Diagnostic |
+| `error_text` | text | The error bitmask as text with the code of the manual, e.g. `No boundary signal (E11)`; `No error` at 0 |
+| `rain_state`, `border_state`, `stop_state`, `bat_lv`, `bat_ctime`, `bat_dtime`, `bat_min_temp`, `current_area`, `cur_minutes` | sensor | Raw status-frame fields of the same name, published as U13 sends them; units not established **[I]**. Diagnostic |
+| `zones` | text | Multi-zone start points as the mower reports them: `on: 0%/50, 50%/50, 0%/50, 50%/50` is position along the wire / share of departures for each of the four points. Diagnostic |
+| `mb_log` | text | Last log line of the mainboard (`0x15000001`), cut to 255 characters. Diagnostic |
+| `command_result` | text | Outcome of the last `start_mowing()`, `return_to_dock()`, `stop_mowing()` or `trim_edge()`: `start: ok` as soon as U13 reports the expected state, `start: failed (state N, error E)` if it has not within 15 s. Diagnostic |
 | `device_name`, `model`, `serial`, `firmware_version`, `battery_name` | text | Mainboard device info. Diagnostic |
 
 ## Actions
@@ -73,13 +78,44 @@ Call them from lambdas (`id(my_mower).start_mowing();`):
 | `trim_edge()` | Edge trim `0x10000015` (only from the station) |
 | `key_start()`, `key_home()`, `key_ok()` | Front buttons: START/HOME arm a 3 s window, OK confirms. Wire them to `gpio` binary sensors on GPIO22/21/19 (`INPUT_PULLUP`, inverted) |
 | `set_display_night(bool)` | Night mode on/off |
+| `set_zones(enable, pos1..4, share1..4)` | Writes the multi-zone start points with `0x30000018`, reads them back with `0x300000A8` and reports `zones: ok` or `zones: failed (…)` on `command_result`. `posN` is the position along the wire in % of its length, `shareN` the % of departures from that point **[I]**; the distance fields (`meter_*`) are sent back as last read. Not yet tried on a mower |
+| `show_text(text, seconds)` | Shows up to 4 characters on the display for that time (digits, `-`, `_` and the letters the 7-segment font has); 0 s removes it |
+| `change_pin(old, new)` | Changes the PIN on the mower with the frames of the original settings menu (`0x30000006`, `0x30000009`, `0x30000010`, `0x30000007`). Both are 4-digit strings. The outcome is published on `command_result` (`pin: ok`, `pin: failed (old PIN rejected)`, …). The new PIN is stored in flash and used instead of `pin:` until the configuration carries the new PIN |
+
+## Firmware updates
+
+After an OTA update only the ESP restarts. U13 keeps running and tolerates a missing link for ~20 min, but at the next power-on a firmware that cannot talk to U13 misses the handshake and U13 cuts the power after ~16 s, too short for another update. Two things guard against that:
+
+- `link_verified()` is true once U13 has answered the device-info poll sent at link-up. The example YAML calls `safe_mode.mark_successful` then, and sets `boot_is_good_after: 15min` and `boot_is_good_on_shutdown: false` so that time alone does not confirm a firmware.
+- A firmware still waiting for confirmation that gets no answer within 5 min marks itself invalid and reboots into the previous one.
+
+Both need a bootloader built with rollback support (ESPHome's `enable_ota_rollback`, on by default). OTA does not replace the bootloader, so a board first flashed by an ESPHome without it needs one flash over the serial port. The boot log line `Bootloader rollback` tells which one is installed **[C]**. Without rollback support nothing changes: the firmware runs as before.
+
+## Error codes
+
+U13 reports errors as a bitmask. The display shows the code the manual lists for the lowest set bit, or `EE`; `error_text` names every set bit. Bit names follow the "old model" list of the [Sunseeker integration](https://github.com/Sdahl1234/Sunseeker-lawn-mower). 16 = `E11` was seen on the original display **[F]**; the other E-codes are matched to the manual by meaning **[I]**.
+
+| Value | Meaning | Display |
+|---|---|---|
+| 1 | Rolled over | `E6` |
+| 2 | Trapped / obstacle sensor | `E4` |
+| 3 | Working area too large | `E14` |
+| 4 | Lifted | `E5` |
+| 8 | Docking failed | `E8` |
+| 16 | No boundary signal | `E11` |
+| 32 | Outside the working area | `E1` |
+| 524288 | Wheel motor blocked | `E2` |
+| 1048576 | Blade blocked | `E3` |
+| 2097152 | Slope too steep | `E7` |
+| 4194304 | Display board link lost (no frame for 3 s) | `EE` |
+| other bits | Battery, charging, wire and sensor faults, see `snk_mower_settings.cpp` | `EE` |
 | `send_raw_json(json)` | Sends any JSON object as a frame (debugging) |
 
 ## What it does
 
 - **Link**: sends ESP_BOOT and polls at start, answers the mainboard's boot handshake, then sends a keepalive every 500 ms and the WiFi/BT status every second, like the original. A timer keeps the keepalive going while the main loop is blocked (e.g. during an OTA upload), so the mainboard never sees a gap of 3 s. Echoes of its own frames during mainboard boot are ignored.
 - **PIN**: sent when the mainboard asks for it (`{"lock":1}`) and once at link up; up to five retries if rejected, then the state shows `locked`.
-- **Display**: shows `boot`, then the state (`IdLE`, `Mow`, `Cut`, `HoME`, `ChAr`, `dock`, `Err` + code, `LoCK`), alternating with the battery percentage while mowing or charging; `byE` on power-off. Multiplexed at 2 ms per digit from a hardware timer, like the original.
+- **Display**: shows `boot`, then the state (`IdLE`, `Mow`, `Cut`, `HoME`, `ChAr`, `dock`, the manual's error code such as `E11`, `LoCK`), alternating with the battery percentage, and with `rAIn` while the rain sensor reads wet and the mower waits; `otA` during an update; `byE` on power-off. Multiplexed at 2 ms per digit from a hardware timer, like the original.
 - **Buzzer**: short beeps on key presses, a beep when mowing starts, a long one on errors.
 - **Rain**: same measurement as the original firmware, with a higher default threshold (4000 instead of 3000) and a dry hold time (see `rain_threshold`, `rain_dry_hold`); the state goes to the mainboard as `0x22000000` (1 dry, 2 raining), which starts the mainboard's own rain delay. The mainboard ignores it when its rain setting (`rain_en` in `0x330000A7`) is off; the component logs a warning then.
 - **Logging**: at DEBUG every non-periodic frame is logged as `TX {...}` / `RX {...}`, and the first 80 frames after boot are printed again 60 s after boot (the API log connects too late to see them). Mainboard log lines (`0x15000001`) appear as `MB log: ...`. Link statistics every 10 s at VERBOSE.

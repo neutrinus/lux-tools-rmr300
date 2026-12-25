@@ -1,0 +1,237 @@
+# Home Assistant package for the mower: notifications, service counters and a
+# daily rotation of the start point. See docs/homeassistant.md.
+#
+# Entity IDs assume the ESPHome device is called "mower" (substitution `name`).
+# The package uses sensor.mower_total_minutes, which is disabled by default:
+# enable it on the device page.
+
+script:
+  # Every notification goes through this script. Replace the action to send it
+  # to a phone, e.g. notify.mobile_app_<phone>.
+  mower_notify:
+    alias: "Mower: notify"
+    mode: queued
+    fields:
+      message:
+        description: Text of the notification
+    sequence:
+      - action: persistent_notification.create
+        data:
+          title: Mower
+          message: "{{ message }}"
+
+  mower_blades_replaced:
+    alias: "Mower: blades replaced"
+    sequence:
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.mower_blade_baseline_minutes
+        data:
+          value: "{{ states('sensor.mower_total_minutes') | float(0) }}"
+
+  mower_cleaned:
+    alias: "Mower: cleaned"
+    sequence:
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.mower_cleaning_baseline_minutes
+        data:
+          value: "{{ states('sensor.mower_total_minutes') | float(0) }}"
+
+input_number:
+  mower_blade_baseline_minutes:
+    name: "Mower: total minutes at the last blade change"
+    min: 0
+    max: 10000000
+    step: 1
+    mode: box
+  mower_cleaning_baseline_minutes:
+    name: "Mower: total minutes at the last cleaning"
+    min: 0
+    max: 10000000
+    step: 1
+    mode: box
+  mower_blade_interval_hours:
+    name: "Mower: blade change interval"
+    min: 10
+    max: 500
+    step: 10
+    initial: 100
+    unit_of_measurement: h
+    mode: box
+  mower_cleaning_interval_hours:
+    name: "Mower: cleaning interval"
+    min: 5
+    max: 200
+    step: 5
+    initial: 25
+    unit_of_measurement: h
+    mode: box
+
+input_boolean:
+  mower_rotate_start_point:
+    name: "Mower: rotate the start point daily"
+    icon: mdi:map-marker-path
+
+template:
+  - sensor:
+      - name: "Mower blade hours"
+        unique_id: mower_blade_hours
+        unit_of_measurement: h
+        icon: mdi:saw-blade
+        availability: "{{ states('sensor.mower_total_minutes') | is_number }}"
+        state: >-
+          {{ ((states('sensor.mower_total_minutes') | float
+               - states('input_number.mower_blade_baseline_minutes') | float(0)) / 60) | round(1) }}
+      - name: "Mower hours since cleaning"
+        unique_id: mower_hours_since_cleaning
+        unit_of_measurement: h
+        icon: mdi:spray-bottle
+        availability: "{{ states('sensor.mower_total_minutes') | is_number }}"
+        state: >-
+          {{ ((states('sensor.mower_total_minutes') | float
+               - states('input_number.mower_cleaning_baseline_minutes') | float(0)) / 60) | round(1) }}
+
+automation:
+  - id: mower_error_notification
+    alias: "Mower: error"
+    trigger:
+      - platform: state
+        entity_id: sensor.mower_state
+        to: error
+        for: "00:00:20"
+    action:
+      - action: script.mower_notify
+        data:
+          message: "Error: {{ states('sensor.mower_error') }} (code {{ states('sensor.mower_error_code') }})"
+
+  - id: mower_not_back
+    alias: "Mower: did not come back"
+    trigger:
+      - platform: state
+        entity_id: sensor.mower_state
+        to: returning
+        for: "00:30:00"
+    action:
+      - action: script.mower_notify
+        data:
+          message: "Returning for 30 minutes and still not in the station."
+
+  - id: mower_command_failed
+    alias: "Mower: command failed"
+    trigger:
+      - platform: state
+        entity_id: sensor.mower_command_result
+    condition:
+      - condition: template
+        value_template: "{{ 'failed' in trigger.to_state.state }}"
+    action:
+      - action: script.mower_notify
+        data:
+          message: "Command {{ trigger.to_state.state }}"
+
+  - id: mower_docked_not_charging
+    alias: "Mower: in the station but not charging"
+    trigger:
+      - platform: state
+        entity_id: sensor.mower_state
+        to: docked
+        for: "00:30:00"
+    condition:
+      - condition: numeric_state
+        entity_id: sensor.mower_battery
+        below: 80
+    action:
+      - action: script.mower_notify
+        data:
+          message: >-
+            In the station for 30 minutes at {{ states('sensor.mower_battery') }} % without charging.
+            Check the station's power and contacts.
+
+  - id: mower_finished
+    alias: "Mower: finished mowing"
+    trigger:
+      - platform: state
+        entity_id: sensor.mower_state
+        from: returning
+        to:
+          - charging
+          - docked
+    action:
+      - action: script.mower_notify
+        data:
+          message: "Back in the station, battery {{ states('sensor.mower_battery') }} %."
+
+  # Only between April and October: in winter the mower is switched off.
+  - id: mower_unavailable
+    alias: "Mower: not reachable"
+    trigger:
+      - platform: state
+        entity_id: sensor.mower_state
+        to: unavailable
+        for: "06:00:00"
+    condition:
+      - condition: template
+        value_template: "{{ 4 <= now().month <= 10 }}"
+    action:
+      - action: script.mower_notify
+        data:
+          message: "Not reachable for 6 hours: switched off, out of WiFi range, or the station lost power."
+
+  - id: mower_service_due
+    alias: "Mower: service due"
+    trigger:
+      - platform: time
+        at: "18:00:00"
+    action:
+      - if:
+          - condition: template
+            value_template: >-
+              {{ states('sensor.mower_blade_hours') | float(0)
+                 >= states('input_number.mower_blade_interval_hours') | float(100) }}
+        then:
+          - action: script.mower_notify
+            data:
+              message: >-
+                Blades have run {{ states('sensor.mower_blade_hours') }} h. Replace them, then run
+                "Mower: blades replaced".
+      - if:
+          - condition: template
+            value_template: >-
+              {{ states('sensor.mower_hours_since_cleaning') | float(0)
+                 >= states('input_number.mower_cleaning_interval_hours') | float(25) }}
+        then:
+          - action: script.mower_notify
+            data:
+              message: >-
+                {{ states('sensor.mower_hours_since_cleaning') }} h since the last cleaning. Clean the deck,
+                then run "Mower: cleaned".
+
+  # Each day all departures start from one of four points along the boundary
+  # wire, in turn: 0, 25, 50 and 75 % of its length. Runs before the mower's
+  # own schedule starts. Adjust the positions to the garden.
+  - id: mower_rotate_start_point
+    alias: "Mower: rotate the start point"
+    trigger:
+      - platform: time
+        at: "06:00:00"
+    condition:
+      - condition: state
+        entity_id: input_boolean.mower_rotate_start_point
+        state: "on"
+      - condition: template
+        value_template: "{{ states('sensor.mower_state') in ['docked', 'charging', 'idle'] }}"
+    action:
+      - variables:
+          point: "{{ now().timetuple().tm_yday % 4 }}"
+      - action: esphome.mower_set_zones
+        data:
+          enable: true
+          pos1: 0
+          pos2: 25
+          pos3: 50
+          pos4: 75
+          share1: "{{ 100 if point == 0 else 0 }}"
+          share2: "{{ 100 if point == 1 else 0 }}"
+          share3: "{{ 100 if point == 2 else 0 }}"
+          share4: "{{ 100 if point == 3 else 0 }}"

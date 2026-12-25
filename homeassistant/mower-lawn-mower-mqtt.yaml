@@ -1,0 +1,70 @@
+# Optional: a native lawn_mower entity for the mower card and the lawn_mower
+# actions. Home Assistant has no template lawn_mower platform and ESPHome has
+# no lawn_mower entity, so this one is an MQTT lawn_mower fed by two
+# automations. Needs the MQTT integration with a broker (e.g. the Mosquitto
+# add-on). Entity IDs assume the ESPHome device is called "mower".
+
+mqtt:
+  lawn_mower:
+    - name: Mower
+      unique_id: snk_mower_lawn_mower
+      activity_state_topic: mower/activity
+      availability_topic: mower/availability
+      start_mowing_command_topic: mower/command
+      dock_command_topic: mower/command
+      pause_command_topic: mower/command
+      stop_command_topic: mower/command
+
+automation:
+  - id: mower_mqtt_activity
+    alias: "Mower: publish the activity for the lawn_mower entity"
+    mode: queued
+    trigger:
+      - platform: state
+        entity_id: sensor.mower_state
+      - platform: homeassistant
+        event: start
+      - platform: event
+        event_type: automation_reloaded
+    action:
+      - variables:
+          s: "{{ states('sensor.mower_state') }}"
+          activity: >-
+            {{ {'mowing': 'mowing', 'trimming': 'mowing', 'returning': 'returning',
+                'charging': 'docked', 'docked': 'docked', 'idle': 'idle',
+                'error': 'error', 'locked': 'error'}.get(s, 'none') }}
+      - action: mqtt.publish
+        data:
+          topic: mower/availability
+          payload: "{{ 'offline' if s in ['unavailable', 'unknown'] else 'online' }}"
+          retain: true
+      - action: mqtt.publish
+        data:
+          topic: mower/activity
+          payload: "{{ activity }}"
+          retain: true
+
+  - id: mower_mqtt_command
+    alias: "Mower: run the commands of the lawn_mower entity"
+    mode: queued
+    trigger:
+      - platform: mqtt
+        topic: mower/command
+    action:
+      - choose:
+          - conditions: "{{ trigger.payload == 'start_mowing' }}"
+            sequence:
+              - action: button.press
+                target:
+                  entity_id: button.mower_start_mowing
+          - conditions: "{{ trigger.payload == 'dock' }}"
+            sequence:
+              - action: button.press
+                target:
+                  entity_id: button.mower_return_to_dock
+          # The mower has no pause of its own: pause stops it where it is.
+          - conditions: "{{ trigger.payload in ['pause', 'stop'] }}"
+            sequence:
+              - action: button.press
+                target:
+                  entity_id: button.mower_stop
